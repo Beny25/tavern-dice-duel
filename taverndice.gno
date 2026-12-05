@@ -43,6 +43,8 @@ type Duel struct {
 	CommitO    string
 	SecretC    string
 	SecretO    string
+	RevealedC  bool  // challenger revealed a secret matching CommitC
+	RevealedO  bool  // opponent revealed a secret matching CommitO
 	Deadline   int64 // chain height by which both must reveal
 	Status     Status
 	Winner     address
@@ -73,16 +75,93 @@ func requireStakePayment(cur realm, stake int64) {
 	}
 }
 
-// commit returns the hex-encoded sha256 of a secret. Hex keeps
-// commitments passable as plain string arguments through gnokey,
-// Adena, and gnoweb without binary-encoding surprises.
+// ---- Hash encoding (v2) ----
+//
+// All hash inputs are built from a domain tag plus length-prefixed
+// fields, so no two distinct input tuples can produce the same byte
+// string (the v1 "|" concatenation let ("a|b","c") collide with
+// ("a","b|c")). SHA-256 assumptions, stated plainly: commitment
+// binding rests on collision resistance; hiding rests on preimage
+// resistance together with secret entropy (clients generate 32-byte
+// random secrets — a weak secret can be brute-forced); dice
+// derivation treats SHA-256 as a random-oracle-style heuristic,
+// which is standard practice but not a formal proof.
+
+// encField appends a uint32 big-endian length prefix plus the field
+// bytes. Length-prefixing makes concatenated fields injective.
+func encField(b []byte, s string) []byte {
+	n := uint32(len(s))
+	b = append(b, byte(n>>24), byte(n>>16), byte(n>>8), byte(n))
+	return append(b, s...)
+}
+
+// encU32 appends a uint32 in big-endian form.
+func encU32(b []byte, v uint32) []byte {
+	return append(b, byte(v>>24), byte(v>>16), byte(v>>8), byte(v))
+}
+
+// encU64 appends a uint64 in big-endian form.
+func encU64(b []byte, v uint64) []byte {
+	return append(b,
+		byte(v>>56), byte(v>>48), byte(v>>40), byte(v>>32),
+		byte(v>>24), byte(v>>16), byte(v>>8), byte(v))
+}
+
+// commit returns the hex-encoded domain-separated sha256 of a secret.
+// Hex keeps commitments passable as plain string arguments through
+// gnokey, Adena, and gnoweb without binary-encoding surprises.
 func commit(secret string) string {
-	h := sha256.Sum256([]byte(secret))
+	h := sha256.Sum256(encField([]byte("taverndice/commit/v2"), secret))
 	return hex.EncodeToString(h[:])
+}
+
+// diceStream draws two unbiased dice (1..6 each) from a
+// counter-extended SHA-256 stream over a domain-separated prefix:
+// block i = sha256(prefix || uint32be(i)). Each block yields eight
+// 4-byte big-endian chunks; a chunk is accepted only below 4294967292
+// (the largest multiple of 6 in 2^32), which removes modulo bias
+// exactly. At most 128 chunks (16 blocks) are examined; exhausting
+// them panics deterministically instead of returning a biased die.
+// Exhaustion probability is (4/2^32)^128 = 2^-3840, and a panic
+// degrades settlement to the timeout path, never to a biased roll.
+func diceStream(prefix []byte) (int, int) {
+	const maxChunks = 128
+	const acceptBelow = uint32(4294967292)
+	var dice [2]int
+	found := 0
+	chunks := 0
+	for counter := uint32(0); found < 2; counter++ {
+		block := sha256.Sum256(encU32(prefix, counter))
+		for i := 0; i < 8 && found < 2; i++ {
+			chunks++
+			if chunks > maxChunks {
+				panic("entropy stream exhausted")
+			}
+			v := uint32(block[4*i])<<24 | uint32(block[4*i+1])<<16 |
+				uint32(block[4*i+2])<<8 | uint32(block[4*i+3])
+			if v >= acceptBelow {
+				continue
+			}
+			dice[found] = int(v%6) + 1
+			found++
+		}
+	}
+	return dice[0], dice[1]
 }
 
 // CommitOf exposes the commitment function so clients/tests can match it.
 func CommitOf(secret string) string { return commit(secret) }
+
+// requireCommitment rejects the commitment of the empty secret. Reveal
+// state is tracked by explicit flags, never by comparing stored secrets
+// to "", but an empty-secret commitment is refused at the door as a
+// second line of defense: no stored commitment may ever correspond to
+// the empty secret.
+func requireCommitment(commitment string) {
+	if commitment == commit("") {
+		panic("empty-secret commitment not allowed")
+	}
+}
 
 // OpenDuel escrows the challenger's stake (sent with the call) and records
 // their secret commitment. Returns the duel id.
@@ -90,6 +169,7 @@ func OpenDuel(cur realm, stake int64, commitment string) int {
 	if stake <= 0 {
 		panic("stake must be positive")
 	}
+	requireCommitment(commitment)
 	requireStakePayment(cur, stake)
 	me := cur.Previous().Address()
 	id := nextID
@@ -112,6 +192,7 @@ func AcceptDuel(cur realm, id int, commitment string) {
 	if me == d.Challenger {
 		panic("cannot duel yourself")
 	}
+	requireCommitment(commitment)
 	requireStakePayment(cur, d.Stake)
 	d.Opponent = me
 	d.CommitO = commitment
@@ -143,21 +224,26 @@ func Reveal(cur realm, id int, secret string) {
 	if d.Status != StatusMatched {
 		panic("duel not in reveal phase")
 	}
+	if runtime.ChainHeight() > d.Deadline {
+		panic("reveal window closed")
+	}
 	switch me {
 	case d.Challenger:
 		if commit(secret) != d.CommitC {
 			panic("secret does not match commitment")
 		}
 		d.SecretC = secret
+		d.RevealedC = true
 	case d.Opponent:
 		if commit(secret) != d.CommitO {
 			panic("secret does not match commitment")
 		}
 		d.SecretO = secret
+		d.RevealedO = true
 	default:
 		panic("not a duelist")
 	}
-	if d.SecretC != "" && d.SecretO != "" {
+	if d.RevealedC && d.RevealedO {
 		settle(cur, d)
 	}
 }
@@ -174,9 +260,9 @@ func ClaimTimeout(cur realm, id int) {
 		panic("reveal window still open")
 	}
 	switch {
-	case d.SecretC != "" && d.SecretO == "":
+	case d.RevealedC && !d.RevealedO:
 		payPot(cur, d, d.Challenger)
-	case d.SecretO != "" && d.SecretC == "":
+	case d.RevealedO && !d.RevealedC:
 		payPot(cur, d, d.Opponent)
 	default:
 		d.Status = StatusSettled
@@ -203,8 +289,12 @@ func settle(cur realm, d *Duel) {
 // roll returns a two-dice sum (2..12) derived from both secrets and the
 // player tag, so neither secret alone determines either roll.
 func roll(secretC, secretO, who string) int {
-	h := sha256.Sum256([]byte(secretC + "|" + secretO + "|" + who))
-	return 2 + int(h[0])%6 + int(h[1])%6
+	prefix := []byte("taverndice/roll/v2")
+	prefix = encField(prefix, secretC)
+	prefix = encField(prefix, secretO)
+	prefix = encField(prefix, who)
+	d1, d2 := diceStream(prefix)
+	return d1 + d2
 }
 
 func payPot(cur realm, d *Duel, winner address) {
@@ -272,6 +362,7 @@ type HouseRound struct {
 	ID             int
 	HouseCommit    string
 	HouseSecret    string
+	HouseRevealed  bool  // house revealed a secret matching HouseCommit
 	BetDeadline    int64 // chain height by which bets must be placed
 	RevealDeadline int64 // chain height by which both sides must reveal
 	Finalized      bool
@@ -279,17 +370,18 @@ type HouseRound struct {
 }
 
 type Wager struct {
-	ID       int
-	RoundID  int
-	Player   address
-	BetType  BetType
-	Stake    int64 // ugnot, escrowed at the realm address
-	Commit   string
-	Secret   string
-	Roll     int // two-dice sum, 0 until settled by roll
-	Resolved bool
-	Won      bool
-	Payout   int64 // total paid to the player (0 on loss/forfeit, stake on refund)
+	ID             int
+	RoundID        int
+	Player         address
+	BetType        BetType
+	Stake          int64 // ugnot, escrowed at the realm address
+	Commit         string
+	Secret         string
+	PlayerRevealed bool // bettor revealed a secret matching Commit
+	Roll           int  // two-dice sum, 0 until settled by roll
+	Resolved       bool
+	Won            bool
+	Payout         int64 // total paid to the player (0 on loss/forfeit, stake on refund)
 }
 
 var (
@@ -363,9 +455,13 @@ func betWins(betType BetType, roll int) bool {
 // secrets and the round/bet ids so a reused secret pair still rolls
 // independently per bet.
 func houseRoll(secretH, secretP string, roundID, betID int) int {
-	h := sha256.Sum256([]byte(secretH + "|" + secretP + "|" +
-		strconv.Itoa(roundID) + "|" + strconv.Itoa(betID)))
-	return 2 + int(h[0])%6 + int(h[1])%6
+	prefix := []byte("taverndice/hroll/v2")
+	prefix = encField(prefix, secretH)
+	prefix = encField(prefix, secretP)
+	prefix = encU64(prefix, uint64(roundID))
+	prefix = encU64(prefix, uint64(betID))
+	d1, d2 := diceStream(prefix)
+	return d1 + d2
 }
 
 // FundBankroll adds the ugnot sent with the call to the house bankroll.
@@ -410,6 +506,7 @@ func HouseCommit(cur realm, commitment string) int {
 	if commitment == "" {
 		panic("empty house commitment")
 	}
+	requireCommitment(commitment)
 	h := runtime.ChainHeight()
 	id := nextRoundID
 	nextRoundID++
@@ -429,7 +526,7 @@ func HouseCommit(cur realm, commitment string) int {
 // and capped at a quarter of the unreserved bankroll.
 func HouseBet(cur realm, roundID int, betType int, stake int64, commitment string) int {
 	r := mustRound(roundID)
-	if r.Finalized || r.HouseSecret != "" || runtime.ChainHeight() > r.BetDeadline {
+	if r.Finalized || r.HouseRevealed || runtime.ChainHeight() > r.BetDeadline {
 		panic("betting is closed for this round")
 	}
 	if betType < 0 || betType > 2 {
@@ -442,6 +539,7 @@ func HouseBet(cur realm, roundID int, betType int, stake int64, commitment strin
 	if me == owner {
 		panic("the house cannot bet against itself")
 	}
+	requireCommitment(commitment)
 	if !cur.Previous().IsUserCall() {
 		panic("stake must be paid directly by an EOA (maketx call)")
 	}
@@ -472,7 +570,7 @@ func PlayerReveal(cur realm, betID int, secret string) {
 	if b.Resolved {
 		panic("bet already resolved")
 	}
-	if b.Secret != "" {
+	if b.PlayerRevealed {
 		panic("secret already revealed")
 	}
 	if cur.Previous().Address() != b.Player {
@@ -486,7 +584,8 @@ func PlayerReveal(cur realm, betID int, secret string) {
 		panic("secret does not match commitment")
 	}
 	b.Secret = secret
-	if r.HouseSecret != "" {
+	b.PlayerRevealed = true
+	if r.HouseRevealed {
 		settleBet(cur, r, b)
 		maybeFinalizeRound(r)
 	}
@@ -501,18 +600,22 @@ func HouseReveal(cur realm, roundID int, secret string) {
 	if r.Finalized {
 		panic("round already finalized")
 	}
-	if r.HouseSecret != "" {
+	if r.HouseRevealed {
 		panic("house secret already revealed")
 	}
 	if runtime.ChainHeight() <= r.BetDeadline {
 		panic("betting still open")
 	}
+	if runtime.ChainHeight() > r.RevealDeadline {
+		panic("reveal window closed")
+	}
 	if commit(secret) != r.HouseCommit {
 		panic("secret does not match commitment")
 	}
 	r.HouseSecret = secret
+	r.HouseRevealed = true
 	for _, b := range bets {
-		if b.RoundID == roundID && !b.Resolved && b.Secret != "" {
+		if b.RoundID == roundID && !b.Resolved && b.PlayerRevealed {
 			settleBet(cur, r, b)
 		}
 	}
@@ -527,7 +630,7 @@ func SettleHouseRound(cur realm, roundID int) {
 	if r.Finalized {
 		panic("round already finalized")
 	}
-	if r.HouseSecret == "" {
+	if !r.HouseRevealed {
 		panic("house has not revealed")
 	}
 	if runtime.ChainHeight() <= r.RevealDeadline {
@@ -552,7 +655,7 @@ func ClaimHouseTimeout(cur realm, roundID int) {
 	if r.Finalized {
 		panic("round already finalized")
 	}
-	if r.HouseSecret != "" {
+	if r.HouseRevealed {
 		panic("house already revealed")
 	}
 	if runtime.ChainHeight() <= r.RevealDeadline {
@@ -565,7 +668,7 @@ func ClaimHouseTimeout(cur realm, roundID int) {
 		liability := houseProfit(b.BetType, b.Stake)
 		reserved -= liability
 		b.Resolved = true
-		if b.Secret != "" {
+		if b.PlayerRevealed {
 			b.Won = true
 			b.Payout = b.Stake + liability
 			bankroll -= liability
@@ -599,7 +702,7 @@ func settleBet(cur realm, r *HouseRound, b *Wager) {
 }
 
 func maybeFinalizeRound(r *HouseRound) {
-	if r.Finalized || r.HouseSecret == "" {
+	if r.Finalized || !r.HouseRevealed {
 		return
 	}
 	for _, b := range bets {
@@ -654,7 +757,7 @@ func GetRound(id int) string {
 		state = "house-defaulted"
 	case r.Finalized:
 		state = "finalized"
-	case r.HouseSecret != "":
+	case r.HouseRevealed:
 		state = "house-revealed"
 	case runtime.ChainHeight() > r.BetDeadline:
 		state = "revealing"
@@ -675,12 +778,94 @@ func GetBet(id int) string {
 		" payout " + strconv.FormatInt(b.Payout, 10) + "ugnot"
 }
 
+// DuelCount returns how many duels have ever been opened. Duel ids
+// are dense: valid ids run from 1 to DuelCount().
+func DuelCount() int { return nextID - 1 }
+
+// duelDeadlineText renders a duel's reveal deadline. An open duel has
+// no active deadline — AcceptDuel sets the real reveal window — so it
+// renders as "-" rather than the provisional height stored at open.
+func duelDeadlineText(d *Duel) string {
+	if d.Status == StatusOpen {
+		return "-"
+	}
+	return strconv.FormatInt(d.Deadline, 10)
+}
+
+func duelOpponentText(d *Duel) string {
+	if len(d.Opponent) == 0 {
+		return "-"
+	}
+	return d.Opponent.String()
+}
+
+func duelRevealedText(d *Duel) string {
+	c, o := "0", "0"
+	if d.RevealedC {
+		c = "1"
+	}
+	if d.RevealedO {
+		o = "1"
+	}
+	return "revealedc " + c + " revealedo " + o
+}
+
+// ListDuels returns one summary line per duel for frontend discovery:
+// "duel <id> challenger <addr> opponent <addr|-> stake <n>ugnot status
+// <n> deadline <height|-> revealedc <0|1> revealedo <0|1>". Ids are
+// scanned ascending from 1 to DuelCount() (never map iteration order);
+// status -1 matches every duel, otherwise 0 = open, 1 = matched,
+// 2 = settled, and any other value matches nothing. offset counts
+// results that already passed the filter; limit defaults to 20 and is
+// capped at 50. Scanning stops as soon as the page is full.
+func ListDuels(status int, offset int, limit int) string {
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	out := ""
+	matched := 0
+	taken := 0
+	for id := 1; id < nextID && taken < limit; id++ {
+		d := duels[id]
+		if status != -1 && int(d.Status) != status {
+			continue
+		}
+		if matched < offset {
+			matched++
+			continue
+		}
+		matched++
+		taken++
+		if out != "" {
+			out += "\n"
+		}
+		out += "duel " + strconv.Itoa(d.ID) +
+			" challenger " + d.Challenger.String() +
+			" opponent " + duelOpponentText(d) +
+			" stake " + strconv.FormatInt(d.Stake, 10) + "ugnot" +
+			" status " + strconv.Itoa(int(d.Status)) +
+			" deadline " + duelDeadlineText(d) +
+			" " + duelRevealedText(d)
+	}
+	return out
+}
+
 // GetDuel returns a one-line summary of a duel. Addresses are chain-issued
 // bech32 strings, not free-form input.
 func GetDuel(id int) string {
 	d := mustDuel(id)
 	return "duel " + strconv.Itoa(d.ID) + " stake " + strconv.FormatInt(d.Stake, 10) +
-		"ugnot status " + strconv.Itoa(int(d.Status)) + " winner " + d.Winner.String()
+		"ugnot status " + strconv.Itoa(int(d.Status)) + " winner " + d.Winner.String() +
+		" challenger " + d.Challenger.String() +
+		" opponent " + duelOpponentText(d) +
+		" deadline " + duelDeadlineText(d) +
+		" " + duelRevealedText(d)
 }
 
 // Render shows aggregate state for both modes, PvP duel first (the
@@ -712,7 +897,7 @@ func Render(path string) string {
 	if activeRoundID != 0 {
 		r := rounds[activeRoundID]
 		switch {
-		case r.HouseSecret != "":
+		case r.HouseRevealed:
 			houseState = "round " + strconv.Itoa(r.ID) + " settling (house revealed)"
 		case runtime.ChainHeight() > r.BetDeadline:
 			houseState = "round " + strconv.Itoa(r.ID) + " in reveal phase"

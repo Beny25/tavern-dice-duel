@@ -157,7 +157,7 @@ can never be reassigned.
 
 ## Tests
 
-`gno test -v .` — **19/19 PASS** (13 unit tests + 6 filetests), `gno fmt`
+`gno test -v .` — **57/57 PASS** (40 unit tests + 17 filetests), `gno fmt`
 clean:
 
 - PvP: settlement with exact coin conservation, commitment-mismatch
@@ -169,6 +169,18 @@ clean:
   house reveal, bankroll-cap boundary + withdrawal respects reserved
   funds, roll-needs-both-secrets property, cap/non-owner/reserved-
   withdrawal abort filetests.
+- Hardening: explicit reveal flags (no empty-secret sentinel) with
+  empty-commitment rejection; hard reveal deadlines on both modes
+  (reveal at deadline settles, one block later panics, timeout paths
+  complement exactly); domain-separated length-prefixed SHA-256
+  commitments and rejection-sampled dice (determinism, range, 2d6
+  distribution for both PvP and house streams, encoding injectivity);
+  a six-ledger accounting invariant checked after every transaction
+  of a mixed PvP+house scenario; twelve rejected-transaction paths
+  proven to move no coins, ledgers, or entity state.
+- Discovery getters: `DuelCount`, paginated `ListDuels` (status
+  filter, limit clamped to 50, ascending ids), extended `GetDuel`;
+  proven read-only against full ledger and state snapshots.
 
 Run locally with the Gno toolchain:
 
@@ -200,7 +212,7 @@ once deployed.
 
 - **Technical (40)** — commit-reveal fairness in two modes on one core;
   real escrow accounting with reserved-liability bankroll safety;
-  complete timeout/default/abort matrix; 19 tests including
+  complete timeout/default/abort matrix; 57 tests including
   coin-conservation assertions to the ugnot.
 - **Appeal (20)** — PvP duels for head-to-head play; house table is
   playable solo in one bet + one reveal, so judges can try it

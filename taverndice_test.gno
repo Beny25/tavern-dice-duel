@@ -2,6 +2,7 @@ package taverndice
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 
 	"chain"
@@ -100,8 +101,8 @@ func TestRevealMismatchGate(cur realm, t *testing.T) {
 	if CommitOf("other-secret") != d.CommitO {
 		t.Fatal("right secret must match opponent commitment")
 	}
-	if d.SecretO != "" || d.Status != StatusMatched {
-		t.Fatal("duel must remain matched with no secret recorded")
+	if d.RevealedO || d.Status != StatusMatched {
+		t.Fatal("duel must remain matched with no reveal recorded")
 	}
 }
 
@@ -503,5 +504,1267 @@ func TestHouseRollNeedsBothSecrets(cur realm, t *testing.T) {
 	}
 	if !changed {
 		t.Fatal("bet id should influence the roll")
+	}
+}
+
+// ---- P2 hardening: reveal flags + empty-secret commitment rejection ----
+
+func TestRevealFlagsPvP(cur realm, t *testing.T) {
+	challenger := chain.PackageAddress("gno.land/r/test/challenger-p2")
+	opponent := chain.PackageAddress("gno.land/r/test/opponent-p2")
+	stake := int64(700)
+	escrowStakes(stake)
+
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+	id := OpenDuel(cross(cur), stake, CommitOf("p2-alpha"))
+
+	testing.SetRealm(testing.NewUserRealm(opponent))
+	testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+	AcceptDuel(cross(cur), id, CommitOf("p2-beta"))
+
+	d := duels[id]
+	if d.RevealedC || d.RevealedO {
+		t.Fatal("no reveal flags may be set before any reveal")
+	}
+
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	Reveal(cross(cur), id, "p2-alpha")
+	if !d.RevealedC || d.RevealedO {
+		t.Fatal("challenger reveal must set only RevealedC")
+	}
+	if d.Status != StatusMatched {
+		t.Fatal("duel must stay matched until both sides reveal")
+	}
+
+	testing.SetRealm(testing.NewUserRealm(opponent))
+	Reveal(cross(cur), id, "p2-beta")
+	if !d.RevealedC || !d.RevealedO {
+		t.Fatal("both reveal flags must be set after both reveals")
+	}
+	if d.Status != StatusSettled {
+		t.Fatal("duel must settle when both reveal flags are set")
+	}
+}
+
+func TestRevealFlagsHousePlayerFirst(cur realm, t *testing.T) {
+	player := chain.PackageAddress("gno.land/r/test/houseplayer-p2a")
+	stake := int64(1000)
+
+	fundBankrollForTest(cur, 100000)
+	roundID := openRoundForTest(cur, "house-secret-p2a")
+	betID := placeHouseBet(cur, player, roundID, int(BetHigh), stake, "player-secret-p2a")
+
+	r := rounds[roundID]
+	b := bets[betID]
+	if r.HouseRevealed || b.PlayerRevealed {
+		t.Fatal("no reveal flags may be set before any reveal")
+	}
+	reservedBefore := reserved
+
+	testing.SetHeight(r.BetDeadline + 1)
+	testing.SetRealm(testing.NewUserRealm(player))
+	PlayerReveal(cross(cur), betID, "player-secret-p2a")
+	if !b.PlayerRevealed || r.HouseRevealed {
+		t.Fatal("player reveal must set only PlayerRevealed")
+	}
+	if b.Resolved {
+		t.Fatal("bet must stay unresolved until the house reveals")
+	}
+	if reserved != reservedBefore {
+		t.Fatalf("reserved must not move on player reveal: got %d want %d", reserved, reservedBefore)
+	}
+
+	testing.SetRealm(testing.NewUserRealm(owner))
+	HouseReveal(cross(cur), roundID, "house-secret-p2a")
+	if !r.HouseRevealed {
+		t.Fatal("house reveal must set HouseRevealed")
+	}
+	if !b.Resolved {
+		t.Fatal("house reveal must settle revealed bets")
+	}
+	if reserved != 0 {
+		t.Fatalf("reserved after settle: got %d want 0", reserved)
+	}
+}
+
+func TestRevealFlagsHouseHouseFirst(cur realm, t *testing.T) {
+	player := chain.PackageAddress("gno.land/r/test/houseplayer-p2b")
+	stake := int64(1000)
+
+	fundBankrollForTest(cur, 100000)
+	roundID := openRoundForTest(cur, "house-secret-p2b")
+	betID := placeHouseBet(cur, player, roundID, int(BetLow), stake, "player-secret-p2b")
+
+	r := rounds[roundID]
+	b := bets[betID]
+	testing.SetHeight(r.BetDeadline + 1)
+	testing.SetRealm(testing.NewUserRealm(owner))
+	HouseReveal(cross(cur), roundID, "house-secret-p2b")
+	if !r.HouseRevealed || b.PlayerRevealed {
+		t.Fatal("house reveal must set only HouseRevealed")
+	}
+	if b.Resolved {
+		t.Fatal("bet must stay unresolved until the player reveals")
+	}
+
+	testing.SetRealm(testing.NewUserRealm(player))
+	PlayerReveal(cross(cur), betID, "player-secret-p2b")
+	if !b.PlayerRevealed || !b.Resolved {
+		t.Fatal("player reveal after house reveal must settle the bet")
+	}
+	if reserved != 0 {
+		t.Fatalf("reserved after settle: got %d want 0", reserved)
+	}
+}
+
+// ---- P1 hardening: complementary reveal deadlines ----
+
+func TestPvPRevealAtDeadlineSettles(cur realm, t *testing.T) {
+	challenger := chain.PackageAddress("gno.land/r/test/challenger-p1")
+	opponent := chain.PackageAddress("gno.land/r/test/opponent-p1")
+	stake := int64(600)
+	escrowStakes(stake)
+
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+	id := OpenDuel(cross(cur), stake, CommitOf("p1-alpha"))
+
+	testing.SetRealm(testing.NewUserRealm(opponent))
+	testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+	AcceptDuel(cross(cur), id, CommitOf("p1-beta"))
+
+	d := duels[id]
+	testing.SetHeight(d.Deadline)
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	Reveal(cross(cur), id, "p1-alpha")
+	testing.SetRealm(testing.NewUserRealm(opponent))
+	Reveal(cross(cur), id, "p1-beta")
+	if d.Status != StatusSettled {
+		t.Fatal("reveals exactly at the deadline must settle the duel")
+	}
+}
+
+func TestPvPTimeoutAfterDeadlinePaysRevealer(cur realm, t *testing.T) {
+	challenger := chain.PackageAddress("gno.land/r/test/challenger-p1b")
+	opponent := chain.PackageAddress("gno.land/r/test/opponent-p1b")
+	thirdParty := chain.PackageAddress("gno.land/r/test/thirdparty-p1b")
+	stake := int64(800)
+	escrowStakes(stake)
+
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+	id := OpenDuel(cross(cur), stake, CommitOf("p1b-alpha"))
+
+	testing.SetRealm(testing.NewUserRealm(opponent))
+	testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+	AcceptDuel(cross(cur), id, CommitOf("p1b-beta"))
+
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	Reveal(cross(cur), id, "p1b-alpha")
+
+	d := duels[id]
+	testing.SetHeight(d.Deadline + 1)
+	// A third party may trigger the timeout; the pot still goes to the
+	// duelist who revealed.
+	testing.SetRealm(testing.NewUserRealm(thirdParty))
+	ClaimTimeout(cross(cur), id)
+
+	fee := 2 * stake / 100
+	if got := ugnotBalance(challenger); got != 2*stake-fee {
+		t.Fatalf("revealer balance: got %d want %d", got, 2*stake-fee)
+	}
+	if got := ugnotBalance(opponent); got != 0 {
+		t.Fatalf("silent opponent balance: got %d want 0", got)
+	}
+	if d.Status != StatusSettled || d.Winner != challenger {
+		t.Fatal("timeout must settle the duel for the revealer")
+	}
+}
+
+func TestHouseRevealAtDeadlineSettles(cur realm, t *testing.T) {
+	player := chain.PackageAddress("gno.land/r/test/houseplayer-p1a")
+	stake := int64(1000)
+
+	fundBankrollForTest(cur, 100000)
+	roundID := openRoundForTest(cur, "house-secret-p1a")
+	betID := placeHouseBet(cur, player, roundID, int(BetHigh), stake, "player-secret-p1a")
+
+	r := rounds[roundID]
+	b := bets[betID]
+	testing.SetRealm(testing.NewUserRealm(player))
+	PlayerReveal(cross(cur), betID, "player-secret-p1a")
+
+	testing.SetHeight(r.RevealDeadline)
+	testing.SetRealm(testing.NewUserRealm(owner))
+	HouseReveal(cross(cur), roundID, "house-secret-p1a")
+	if !r.HouseRevealed {
+		t.Fatal("house reveal exactly at the deadline must succeed")
+	}
+	if !b.Resolved {
+		t.Fatal("house reveal at the deadline must settle revealed bets")
+	}
+	if reserved != 0 {
+		t.Fatalf("reserved after settle: got %d want 0", reserved)
+	}
+}
+
+func TestHouseTimeoutAfterDeadlinePays(cur realm, t *testing.T) {
+	revealer := chain.PackageAddress("gno.land/r/test/houseplayer-p1b")
+	silent := chain.PackageAddress("gno.land/r/test/houseplayer-p1c")
+	stake := int64(1000)
+	bankrollBefore := bankroll
+
+	fundBankrollForTest(cur, 100000)
+	roundID := openRoundForTest(cur, "house-secret-p1b")
+	revealedBet := placeHouseBet(cur, revealer, roundID, int(BetHigh), stake, "player-secret-p1b")
+	silentBet := placeHouseBet(cur, silent, roundID, int(BetLow), stake, "player-secret-p1c")
+
+	r := rounds[roundID]
+	testing.SetRealm(testing.NewUserRealm(revealer))
+	PlayerReveal(cross(cur), revealedBet, "player-secret-p1b")
+
+	// House never reveals; after the deadline the timeout path is the
+	// only settlement route.
+	testing.SetHeight(r.RevealDeadline + 1)
+	testing.SetRealm(testing.NewUserRealm(silent))
+	ClaimHouseTimeout(cross(cur), roundID)
+
+	rb := bets[revealedBet]
+	sb := bets[silentBet]
+	if !rb.Resolved || !rb.Won || rb.Payout != 2300 {
+		t.Fatalf("revealed bet must win full payout: %+v", rb)
+	}
+	if got := ugnotBalance(revealer); got != 2300 {
+		t.Fatalf("revealer balance: got %d want 2300", got)
+	}
+	if !sb.Resolved || sb.Won || sb.Payout != stake {
+		t.Fatalf("unrevealed bet must refund its stake: %+v", sb)
+	}
+	if got := ugnotBalance(silent); got != stake {
+		t.Fatalf("silent player balance: got %d want %d", got, stake)
+	}
+	if bankroll != bankrollBefore+100000-1300 {
+		t.Fatalf("bankroll: got %d want %d", bankroll, bankrollBefore+100000-1300)
+	}
+	if reserved != 0 {
+		t.Fatalf("reserved after timeout: got %d want 0", reserved)
+	}
+	if !r.Defaulted || !r.Finalized {
+		t.Fatal("round must be defaulted and finalized after house timeout")
+	}
+}
+
+func TestPlayerRevealAtDeadline(cur realm, t *testing.T) {
+	player := chain.PackageAddress("gno.land/r/test/houseplayer-p1d")
+	stake := int64(1000)
+
+	fundBankrollForTest(cur, 100000)
+	roundID := openRoundForTest(cur, "house-secret-p1d")
+	betID := placeHouseBet(cur, player, roundID, int(BetSeven), stake, "player-secret-p1d")
+
+	r := rounds[roundID]
+	b := bets[betID]
+	testing.SetHeight(r.RevealDeadline)
+	testing.SetRealm(testing.NewUserRealm(player))
+	PlayerReveal(cross(cur), betID, "player-secret-p1d")
+	if !b.PlayerRevealed {
+		t.Fatal("player reveal exactly at the deadline must succeed")
+	}
+	// Complete the round so no active round leaks into later tests.
+	testing.SetRealm(testing.NewUserRealm(owner))
+	HouseReveal(cross(cur), roundID, "house-secret-p1d")
+	if !b.Resolved || !r.Finalized {
+		t.Fatal("round must finalize after both reveals")
+	}
+}
+
+func TestHouseSettleRoundForfeitsAfterDeadline(cur realm, t *testing.T) {
+	revealer := chain.PackageAddress("gno.land/r/test/houseplayer-p1e")
+	silent := chain.PackageAddress("gno.land/r/test/houseplayer-p1f")
+	stake := int64(1000)
+	bankrollBefore := bankroll
+
+	fundBankrollForTest(cur, 100000)
+	roundID := openRoundForTest(cur, "house-secret-p1e")
+	secret := findPlayerSecret("house-secret-p1e", roundID, func(r int) bool { return r >= 8 })
+	revealedBet := placeHouseBet(cur, revealer, roundID, int(BetHigh), stake, secret)
+	silentBet := placeHouseBet(cur, silent, roundID, int(BetLow), stake, "player-secret-p1f")
+
+	r := rounds[roundID]
+	testing.SetRealm(testing.NewUserRealm(revealer))
+	PlayerReveal(cross(cur), revealedBet, secret)
+
+	// House reveals on time (exactly at the deadline); the silent bet
+	// forfeits via SettleHouseRound one block later.
+	testing.SetHeight(r.RevealDeadline)
+	testing.SetRealm(testing.NewUserRealm(owner))
+	HouseReveal(cross(cur), roundID, "house-secret-p1e")
+
+	testing.SetHeight(r.RevealDeadline + 1)
+	testing.SetRealm(testing.NewUserRealm(revealer))
+	SettleHouseRound(cross(cur), roundID)
+
+	sb := bets[silentBet]
+	if !sb.Resolved || sb.Won || sb.Payout != 0 {
+		t.Fatalf("silent bet must forfeit after house reveal: %+v", sb)
+	}
+	if got := ugnotBalance(silent); got != 0 {
+		t.Fatalf("silent player balance: got %d want 0", got)
+	}
+	// Bankroll: +100000 funding, -1300 winner profit, +1000 forfeited stake.
+	if bankroll != bankrollBefore+100000-1300+stake {
+		t.Fatalf("bankroll: got %d want %d", bankroll, bankrollBefore+100000-1300+stake)
+	}
+	if reserved != 0 {
+		t.Fatalf("reserved after forfeit: got %d want 0", reserved)
+	}
+	if !r.Finalized || r.Defaulted {
+		t.Fatal("round must finalize without default after on-time house reveal")
+	}
+}
+
+// ---- P3 hardening: rejection sampling + injective hash encoding ----
+
+func TestDiceDeterminism(cur realm, t *testing.T) {
+	for i := 0; i < 100; i++ {
+		a1, a2 := diceStream(encField(encField([]byte("taverndice/roll/v2"), "det-c"), "det-o"))
+		b1, b2 := diceStream(encField(encField([]byte("taverndice/roll/v2"), "det-c"), "det-o"))
+		if a1 != b1 || a2 != b2 {
+			t.Fatalf("diceStream must be deterministic: (%d,%d) vs (%d,%d)", a1, a2, b1, b2)
+		}
+		if roll("det-c", "det-o", "c") != roll("det-c", "det-o", "c") {
+			t.Fatal("roll must be deterministic")
+		}
+		if houseRoll("det-h", "det-p", 7, 9) != houseRoll("det-h", "det-p", 7, 9) {
+			t.Fatal("houseRoll must be deterministic")
+		}
+	}
+}
+
+func TestDiceRange(cur realm, t *testing.T) {
+	for i := 0; i < 2000; i++ {
+		s := "range-" + strconv.Itoa(i)
+		d1, d2 := diceStream(encField([]byte("taverndice/roll/v2"), s))
+		if d1 < 1 || d1 > 6 || d2 < 1 || d2 > 6 {
+			t.Fatalf("die out of range 1..6: (%d,%d) for %s", d1, d2, s)
+		}
+		sum := roll(s, "range-opp", "c")
+		if sum < 2 || sum > 12 {
+			t.Fatalf("roll sum out of range 2..12: %d for %s", sum, s)
+		}
+		hs := houseRoll("range-h", s, i, i+1)
+		if hs < 2 || hs > 12 {
+			t.Fatalf("houseRoll sum out of range 2..12: %d for %s", hs, s)
+		}
+	}
+}
+
+func TestDiceDistribution(cur realm, t *testing.T) {
+	// 3000 streams = 6000 dice. Expected 1000 per face, sigma ~29;
+	// tolerance +-175 is ~6 sigma. Sum 7 expected 500 (sigma ~20,
+	// tolerance +-120); sum 2 expected ~83 (sigma ~9, range 30..140).
+	// Secrets are fixed strings, so the sample is reproducible.
+	var faces [7]int
+	var sums [13]int
+	for i := 0; i < 3000; i++ {
+		s := "dist-" + strconv.Itoa(i)
+		d1, d2 := diceStream(encField(encField([]byte("taverndice/roll/v2"), s), "dist-opp"))
+		faces[d1]++
+		faces[d2]++
+		sums[d1+d2]++
+	}
+	for f := 1; f <= 6; f++ {
+		if faces[f] < 825 || faces[f] > 1175 {
+			t.Fatalf("face %d count %d outside [825,1175] (expected ~1000)", f, faces[f])
+		}
+	}
+	if sums[7] < 380 || sums[7] > 620 {
+		t.Fatalf("sum 7 count %d outside [380,620] (expected ~500)", sums[7])
+	}
+	if sums[2] < 30 || sums[2] > 140 {
+		t.Fatalf("sum 2 count %d outside [30,140] (expected ~83)", sums[2])
+	}
+	if sums[12] < 30 || sums[12] > 140 {
+		t.Fatalf("sum 12 count %d outside [30,140] (expected ~83)", sums[12])
+	}
+	// Two-dice shape: 7 must be the most frequent sum.
+	for s := 2; s <= 12; s++ {
+		if s != 7 && sums[s] >= sums[7] {
+			t.Fatalf("sum %d count %d must be below sum 7 count %d", s, sums[s], sums[7])
+		}
+	}
+}
+
+func TestEncodingInjective(cur realm, t *testing.T) {
+	pair := func(a, b string) string {
+		return string(encField(encField([]byte("taverndice/roll/v2"), a), b))
+	}
+	// The v1 "|" concatenation collided on these; length-prefixing
+	// must keep them distinct.
+	if pair("a|b", "c") == pair("a", "b|c") {
+		t.Fatal("encoding must distinguish (a|b,c) from (a,b|c)")
+	}
+	if pair("", "x") == pair("x", "") {
+		t.Fatal("encoding must distinguish field order")
+	}
+	if pair("ab", "") == pair("a", "b") {
+		t.Fatal("encoding must distinguish field boundaries")
+	}
+	// Numeric fields are fixed-width: (1,23) and (12,3) differ.
+	n1 := string(encU64(encU64([]byte("taverndice/hroll/v2"), 1), 23))
+	n2 := string(encU64(encU64([]byte("taverndice/hroll/v2"), 12), 3))
+	if n1 == n2 {
+		t.Fatal("uint64 fields must not be re-splittable")
+	}
+	// Domain separation: a commitment is not the raw sha256 of the
+	// secret, and distinct secrets keep distinct commitments.
+	if CommitOf("domain-check") == CommitOf("domain-check\x00") {
+		t.Fatal("commitment must distinguish trailing NUL")
+	}
+	if CommitOf("") == CommitOf("\x00") {
+		t.Fatal("commitment must distinguish empty from NUL secret")
+	}
+}
+
+// ---- P4 hardening: six-ledger accounting invariant + uncovered paths ----
+
+// ledgerSnapshot captures the six accounting ledgers at one instant.
+// The Gno test harness persists realm storage across tests but resets
+// coin balances per test, so the conservation identity is checked in
+// delta form against a per-test baseline:
+//
+//	Δbalance == Δescrow + ΔfeeJar + Δbankroll + ΔopenStakes
+//
+// Reserved liability is checked absolutely (it is pure state).
+type ledgerSnapshot struct {
+	balance    int64
+	escrow     int64
+	feeJar     int64
+	bankroll   int64
+	openStakes int64
+}
+
+func ledgerBaseline() ledgerSnapshot {
+	var escrow int64
+	for _, d := range duels {
+		switch d.Status {
+		case StatusOpen:
+			escrow += d.Stake
+		case StatusMatched:
+			escrow += 2 * d.Stake
+		}
+	}
+	var openStakes int64
+	for _, b := range bets {
+		if !b.Resolved {
+			openStakes += b.Stake
+		}
+	}
+	return ledgerSnapshot{
+		balance:    ugnotBalance(pkgAddr),
+		escrow:     escrow,
+		feeJar:     FeeJar(),
+		bankroll:   Bankroll(),
+		openStakes: openStakes,
+	}
+}
+
+func assertAccountingDelta(t *testing.T, base ledgerSnapshot) {
+	now := ledgerBaseline()
+	dBal := now.balance - base.balance
+	dEscrow := now.escrow - base.escrow
+	dFee := now.feeJar - base.feeJar
+	dBank := now.bankroll - base.bankroll
+	dOpen := now.openStakes - base.openStakes
+	if dBal != dEscrow+dFee+dBank+dOpen {
+		t.Fatalf("accounting delta broken: Δbalance %d != Δescrow %d + ΔfeeJar %d + Δbankroll %d + ΔopenStakes %d (= %d)",
+			dBal, dEscrow, dFee, dBank, dOpen, dEscrow+dFee+dBank+dOpen)
+	}
+	var wantReserved int64
+	for _, b := range bets {
+		if !b.Resolved {
+			wantReserved += houseProfit(b.BetType, b.Stake)
+		}
+	}
+	if ReservedLiability() != wantReserved {
+		t.Fatalf("reserved mismatch: got %d want %d", ReservedLiability(), wantReserved)
+	}
+	if Bankroll() < ReservedLiability() {
+		t.Fatalf("bankroll %d below reserved %d", Bankroll(), ReservedLiability())
+	}
+}
+
+// assertScenarioClosed verifies no funds are stranded at scenario end:
+// escrow and open stakes returned to baseline, so the balance delta is
+// exactly fees retained plus bankroll change.
+func assertScenarioClosed(t *testing.T, base ledgerSnapshot) {
+	now := ledgerBaseline()
+	if now.escrow != base.escrow {
+		t.Fatalf("escrow not closed: got %d want baseline %d", now.escrow, base.escrow)
+	}
+	if now.openStakes != base.openStakes {
+		t.Fatalf("open stakes not closed: got %d want baseline %d", now.openStakes, base.openStakes)
+	}
+	assertAccountingDelta(t, base)
+}
+
+func TestAccountingInvariantMixed(cur realm, t *testing.T) {
+	base := ledgerBaseline()
+	assertAccountingDelta(t, base)
+
+	// House: fund, open round, two bets (one will win by roll, one silent).
+	fundBankrollForTest(cur, 100000)
+	assertAccountingDelta(t, base)
+	roundID := openRoundForTest(cur, "house-secret-p4")
+	assertAccountingDelta(t, base)
+	winSecret := findPlayerSecret("house-secret-p4", roundID, func(r int) bool { return r >= 8 })
+	winBet := placeHouseBet(cur, chain.PackageAddress("gno.land/r/test/p4-winner"), roundID, int(BetHigh), 1000, winSecret)
+	assertAccountingDelta(t, base)
+	silentBet := placeHouseBet(cur, chain.PackageAddress("gno.land/r/test/p4-silent"), roundID, int(BetLow), 500, "p4-silent-secret")
+	assertAccountingDelta(t, base)
+
+	// PvP duel 1: odd stake (fee rounding), settled by reveals.
+	challenger := chain.PackageAddress("gno.land/r/test/p4-challenger")
+	opponent := chain.PackageAddress("gno.land/r/test/p4-opponent")
+	testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", 150}})
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	testing.SetOriginSend(chain.Coins{{"ugnot", 150}})
+	duel1 := OpenDuel(cross(cur), 150, CommitOf("p4-alpha"))
+	assertAccountingDelta(t, base)
+	testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", 150}})
+	testing.SetRealm(testing.NewUserRealm(opponent))
+	testing.SetOriginSend(chain.Coins{{"ugnot", 150}})
+	AcceptDuel(cross(cur), duel1, CommitOf("p4-beta"))
+	assertAccountingDelta(t, base)
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	Reveal(cross(cur), duel1, "p4-alpha")
+	assertAccountingDelta(t, base)
+	testing.SetRealm(testing.NewUserRealm(opponent))
+	Reveal(cross(cur), duel1, "p4-beta")
+	assertAccountingDelta(t, base)
+
+	// PvP duel 2: tie refunds both stakes, fee jar untouched.
+	tieC, tieO := findTieSecrets()
+	feeBefore := FeeJar()
+	testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", 250}})
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	testing.SetOriginSend(chain.Coins{{"ugnot", 250}})
+	duel2 := OpenDuel(cross(cur), 250, CommitOf(tieC))
+	testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", 250}})
+	testing.SetRealm(testing.NewUserRealm(opponent))
+	testing.SetOriginSend(chain.Coins{{"ugnot", 250}})
+	AcceptDuel(cross(cur), duel2, CommitOf(tieO))
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	Reveal(cross(cur), duel2, tieC)
+	testing.SetRealm(testing.NewUserRealm(opponent))
+	Reveal(cross(cur), duel2, tieO)
+	assertAccountingDelta(t, base)
+	if FeeJar() != feeBefore {
+		t.Fatalf("tie must not add fees: got %d want %d", FeeJar(), feeBefore)
+	}
+
+	// PvP duel 3: timeout claimed by a third party.
+	testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", 400}})
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	testing.SetOriginSend(chain.Coins{{"ugnot", 400}})
+	duel3 := OpenDuel(cross(cur), 400, CommitOf("p4-gamma"))
+	testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", 400}})
+	testing.SetRealm(testing.NewUserRealm(opponent))
+	testing.SetOriginSend(chain.Coins{{"ugnot", 400}})
+	AcceptDuel(cross(cur), duel3, CommitOf("p4-delta"))
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	Reveal(cross(cur), duel3, "p4-gamma")
+	assertAccountingDelta(t, base)
+	testing.SetHeight(duels[duel3].Deadline + 1)
+	testing.SetRealm(testing.NewUserRealm(chain.PackageAddress("gno.land/r/test/p4-third")))
+	ClaimTimeout(cross(cur), duel3)
+	assertAccountingDelta(t, base)
+
+	// PvP duel 4: opened then cancelled.
+	testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", 300}})
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	testing.SetOriginSend(chain.Coins{{"ugnot", 300}})
+	duel4 := OpenDuel(cross(cur), 300, CommitOf("p4-epsilon"))
+	assertAccountingDelta(t, base)
+	CancelOpenDuel(cross(cur), duel4)
+	assertAccountingDelta(t, base)
+
+	// House round 1: winner reveals, house reveals (winner settles),
+	// silent bet forfeits via SettleHouseRound after the deadline.
+	r1 := rounds[roundID]
+	testing.SetRealm(testing.NewUserRealm(chain.PackageAddress("gno.land/r/test/p4-winner")))
+	PlayerReveal(cross(cur), winBet, winSecret)
+	assertAccountingDelta(t, base)
+	testing.SetRealm(testing.NewUserRealm(owner))
+	HouseReveal(cross(cur), roundID, "house-secret-p4")
+	assertAccountingDelta(t, base)
+	testing.SetHeight(r1.RevealDeadline + 1)
+	SettleHouseRound(cross(cur), roundID)
+	assertAccountingDelta(t, base)
+	if !bets[winBet].Won || bets[silentBet].Payout != 0 {
+		t.Fatal("house round 1 must pay the winner and forfeit the silent bet")
+	}
+
+	// House round 2: house never reveals; timeout auto-win + refund.
+	round2 := openRoundForTest(cur, "house-secret-p4b")
+	revealedBet := placeHouseBet(cur, chain.PackageAddress("gno.land/r/test/p4-revealer"), round2, int(BetSeven), 1000, "p4-revealer-secret")
+	refundBet := placeHouseBet(cur, chain.PackageAddress("gno.land/r/test/p4-refund"), round2, int(BetLow), 1000, "p4-refund-secret")
+	assertAccountingDelta(t, base)
+	testing.SetRealm(testing.NewUserRealm(chain.PackageAddress("gno.land/r/test/p4-revealer")))
+	PlayerReveal(cross(cur), revealedBet, "p4-revealer-secret")
+	assertAccountingDelta(t, base)
+	testing.SetHeight(rounds[round2].RevealDeadline + 1)
+	ClaimHouseTimeout(cross(cur), round2)
+	assertAccountingDelta(t, base)
+	if bets[revealedBet].Payout != 5700 || bets[refundBet].Payout != 1000 {
+		t.Fatalf("timeout payouts: revealed %d want 5700, refund %d want 1000",
+			bets[revealedBet].Payout, bets[refundBet].Payout)
+	}
+
+	// Partial bankroll withdrawal keeps the identity.
+	testing.SetRealm(testing.NewUserRealm(owner))
+	WithdrawBankroll(cross(cur), 10000)
+	assertAccountingDelta(t, base)
+
+	// End-of-scenario closure: no escrow or open stake is stranded, and
+	// every issued ugnot is accounted for — either still in the realm
+	// balance delta or paid out to a scenario participant.
+	assertScenarioClosed(t, base)
+	issued := int64(100000 + 1500 + 1900 + 2000)
+	paidOut := ugnotBalance(chain.PackageAddress("gno.land/r/test/p4-winner")) +
+		ugnotBalance(chain.PackageAddress("gno.land/r/test/p4-silent")) +
+		ugnotBalance(challenger) + ugnotBalance(opponent) +
+		ugnotBalance(chain.PackageAddress("gno.land/r/test/p4-third")) +
+		ugnotBalance(chain.PackageAddress("gno.land/r/test/p4-revealer")) +
+		ugnotBalance(chain.PackageAddress("gno.land/r/test/p4-refund")) +
+		ugnotBalance(owner)
+	if got := ugnotBalance(pkgAddr) - base.balance + paidOut; got != issued {
+		t.Fatalf("funds lost outside tested transactions: balance delta + paidOut = %d, issued %d", got, issued)
+	}
+}
+
+func findTieSecrets() (string, string) {
+	for i := 0; ; i++ {
+		c := "tie-c-" + strconv.Itoa(i)
+		o := "tie-o-" + strconv.Itoa(i)
+		if roll(c, o, "c") == roll(c, o, "o") {
+			return c, o
+		}
+	}
+}
+
+func TestTieRefundsBoth(cur realm, t *testing.T) {
+	base := ledgerBaseline()
+	challenger := chain.PackageAddress("gno.land/r/test/tie-challenger")
+	opponent := chain.PackageAddress("gno.land/r/test/tie-opponent")
+	stake := int64(250)
+	feeBefore := FeeJar()
+	cSecret, oSecret := findTieSecrets()
+
+	testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", stake}})
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+	id := OpenDuel(cross(cur), stake, CommitOf(cSecret))
+	testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", stake}})
+	testing.SetRealm(testing.NewUserRealm(opponent))
+	testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+	AcceptDuel(cross(cur), id, CommitOf(oSecret))
+
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	Reveal(cross(cur), id, cSecret)
+	testing.SetRealm(testing.NewUserRealm(opponent))
+	Reveal(cross(cur), id, oSecret)
+
+	if got := ugnotBalance(challenger); got != stake {
+		t.Fatalf("tie refund challenger: got %d want %d", got, stake)
+	}
+	if got := ugnotBalance(opponent); got != stake {
+		t.Fatalf("tie refund opponent: got %d want %d", got, stake)
+	}
+	if FeeJar() != feeBefore {
+		t.Fatalf("tie must not add fees: got %d want %d", FeeJar(), feeBefore)
+	}
+	if duels[id].Winner != "" {
+		t.Fatal("tie must record no winner")
+	}
+	assertAccountingDelta(t, base)
+	assertScenarioClosed(t, base)
+	// Both stakes returned: nothing issued remains in the realm.
+	if got := ugnotBalance(pkgAddr) - base.balance; got != 0 {
+		t.Fatalf("tie scenario must return all issued coins: balance delta %d", got)
+	}
+}
+
+func TestFeeOddStakes(cur realm, t *testing.T) {
+	base := ledgerBaseline()
+	for _, stake := range []int64{1, 49, 150, 999} {
+		challenger := chain.PackageAddress("gno.land/r/test/fee-challenger-" + strconv.FormatInt(stake, 10))
+		opponent := chain.PackageAddress("gno.land/r/test/fee-opponent-" + strconv.FormatInt(stake, 10))
+		cSecret := "fee-c-" + strconv.FormatInt(stake, 10)
+		oSecret := "fee-o-" + strconv.FormatInt(stake, 10)
+		if roll(cSecret, oSecret, "c") == roll(cSecret, oSecret, "o") {
+			oSecret += "-x"
+		}
+		feeBefore := FeeJar()
+
+		testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", stake}})
+		testing.SetRealm(testing.NewUserRealm(challenger))
+		testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+		id := OpenDuel(cross(cur), stake, CommitOf(cSecret))
+		testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", stake}})
+		testing.SetRealm(testing.NewUserRealm(opponent))
+		testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+		AcceptDuel(cross(cur), id, CommitOf(oSecret))
+		testing.SetRealm(testing.NewUserRealm(challenger))
+		Reveal(cross(cur), id, cSecret)
+		testing.SetRealm(testing.NewUserRealm(opponent))
+		Reveal(cross(cur), id, oSecret)
+
+		fee := 2 * stake / 100
+		winnerBal := ugnotBalance(challenger) + ugnotBalance(opponent)
+		if winnerBal != 2*stake-fee {
+			t.Fatalf("stake %d: winner total %d want %d", stake, winnerBal, 2*stake-fee)
+		}
+		if FeeJar()-feeBefore != fee {
+			t.Fatalf("stake %d: fee jar delta %d want %d", stake, FeeJar()-feeBefore, fee)
+		}
+		assertAccountingDelta(t, base)
+	}
+	assertScenarioClosed(t, base)
+}
+
+func TestRejectedPathsLeaveStateUntouched(cur realm, t *testing.T) {
+	base := ledgerBaseline()
+	challenger := chain.PackageAddress("gno.land/r/test/rej-challenger")
+	opponent := chain.PackageAddress("gno.land/r/test/rej-opponent")
+	outsider := chain.PackageAddress("gno.land/r/test/rej-outsider")
+	stake := int64(500)
+
+	testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", stake}})
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+	id := OpenDuel(cross(cur), stake, CommitOf("rej-alpha"))
+
+	// Full pre/post snapshot: six ledgers, every party's balance, and
+	// the duel's state. A rejected call must move none of them.
+	type pvpSnapshot struct {
+		ledgers       ledgerSnapshot
+		reserved      int64
+		challengerBal int64
+		opponentBal   int64
+		outsiderBal   int64
+		status        Status
+		revealedC     bool
+		revealedO     bool
+		winner        address
+	}
+	snapshot := func() pvpSnapshot {
+		d := duels[id]
+		return pvpSnapshot{
+			ledgers:       ledgerBaseline(),
+			reserved:      ReservedLiability(),
+			challengerBal: ugnotBalance(challenger),
+			opponentBal:   ugnotBalance(opponent),
+			outsiderBal:   ugnotBalance(outsider),
+			status:        d.Status,
+			revealedC:     d.RevealedC,
+			revealedO:     d.RevealedO,
+			winner:        d.Winner,
+		}
+	}
+	mustPanic := func(name string, f func()) {
+		before := snapshot()
+		if r := revive(f); r == nil {
+			t.Fatalf("%s must panic", name)
+		}
+		after := snapshot()
+		if before != after {
+			t.Fatalf("%s changed state despite panic: %+v -> %+v", name, before, after)
+		}
+		assertAccountingDelta(t, base)
+	}
+
+	// Self-duel must be refused.
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+	mustPanic("self-duel", func() { AcceptDuel(cross(cur), id, CommitOf("rej-self")) })
+
+	testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", stake}})
+	testing.SetRealm(testing.NewUserRealm(opponent))
+	testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+	AcceptDuel(cross(cur), id, CommitOf("rej-beta"))
+	assertAccountingDelta(t, base)
+
+	// Accept on a matched duel, cancel after match, reveal by outsider,
+	// reveal with wrong secret: all refused, nothing moves.
+	testing.SetRealm(testing.NewUserRealm(outsider))
+	testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+	mustPanic("accept matched duel", func() { AcceptDuel(cross(cur), id, CommitOf("rej-late")) })
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	mustPanic("cancel matched duel", func() { CancelOpenDuel(cross(cur), id) })
+	testing.SetRealm(testing.NewUserRealm(outsider))
+	mustPanic("reveal by non-duelist", func() { Reveal(cross(cur), id, "rej-alpha") })
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	mustPanic("reveal wrong secret", func() { Reveal(cross(cur), id, "rej-wrong") })
+	if duels[id].RevealedC {
+		t.Fatal("failed reveal must not set the reveal flag")
+	}
+
+	// Settle properly, then double-settle attempts must be refused.
+	Reveal(cross(cur), id, "rej-alpha")
+	testing.SetRealm(testing.NewUserRealm(opponent))
+	Reveal(cross(cur), id, "rej-beta")
+	assertAccountingDelta(t, base)
+	mustPanic("reveal after settle", func() { Reveal(cross(cur), id, "rej-beta") })
+	mustPanic("timeout after settle", func() { ClaimTimeout(cross(cur), id) })
+	mustPanic("cancel after settle", func() { CancelOpenDuel(cross(cur), id) })
+	assertScenarioClosed(t, base)
+}
+
+func TestHouseRejectedPathsLeaveLedgersUntouched(cur realm, t *testing.T) {
+	base := ledgerBaseline()
+	player := chain.PackageAddress("gno.land/r/test/rej-houseplayer")
+
+	fundBankrollForTest(cur, 100000)
+	roundID := openRoundForTest(cur, "house-secret-rej")
+	betID := placeHouseBet(cur, player, roundID, int(BetHigh), 1000, "rej-player-secret")
+	assertAccountingDelta(t, base)
+
+	// Full pre/post snapshot: six ledgers, both parties' balances, and
+	// the wager/round state. A rejected call must move none of them.
+	type houseSnapshot struct {
+		ledgers        ledgerSnapshot
+		reserved       int64
+		playerBal      int64
+		ownerBal       int64
+		playerRevealed bool
+		resolved       bool
+		won            bool
+		payout         int64
+		roll           int
+		houseRevealed  bool
+		finalized      bool
+		defaulted      bool
+	}
+	snapshot := func() houseSnapshot {
+		b := bets[betID]
+		r := rounds[roundID]
+		return houseSnapshot{
+			ledgers:        ledgerBaseline(),
+			reserved:       ReservedLiability(),
+			playerBal:      ugnotBalance(player),
+			ownerBal:       ugnotBalance(owner),
+			playerRevealed: b.PlayerRevealed,
+			resolved:       b.Resolved,
+			won:            b.Won,
+			payout:         b.Payout,
+			roll:           b.Roll,
+			houseRevealed:  r.HouseRevealed,
+			finalized:      r.Finalized,
+			defaulted:      r.Defaulted,
+		}
+	}
+	mustPanic := func(name string, f func()) {
+		before := snapshot()
+		if r := revive(f); r == nil {
+			t.Fatalf("%s must panic", name)
+		}
+		after := snapshot()
+		if before != after {
+			t.Fatalf("%s changed state despite panic: %+v -> %+v", name, before, after)
+		}
+		assertAccountingDelta(t, base)
+	}
+
+	r := rounds[roundID]
+	b := bets[betID]
+
+	// Wrong-secret reveals on both sides.
+	testing.SetRealm(testing.NewUserRealm(player))
+	mustPanic("player reveal wrong secret", func() { PlayerReveal(cross(cur), betID, "rej-wrong") })
+	if b.PlayerRevealed {
+		t.Fatal("failed player reveal must not set PlayerRevealed")
+	}
+	testing.SetHeight(r.BetDeadline + 1)
+	testing.SetRealm(testing.NewUserRealm(owner))
+	mustPanic("house reveal wrong secret", func() { HouseReveal(cross(cur), roundID, "rej-wrong") })
+	if r.HouseRevealed {
+		t.Fatal("failed house reveal must not set HouseRevealed")
+	}
+
+	// Over-cap bet: Seven liability 470000*... stake 100000 Seven needs
+	// 470000 profit reserved, far above a quarter of the bankroll.
+	testing.SetHeight(r.BetDeadline - 1)
+	testing.SetRealm(testing.NewUserRealm(player))
+	testing.SetOriginSend(chain.Coins{{"ugnot", 100000}})
+	mustPanic("bet over bankroll cap", func() {
+		HouseBet(cross(cur), roundID, int(BetSeven), 100000, CommitOf("rej-whale"))
+	})
+
+	// Withdrawal beyond unreserved bankroll.
+	testing.SetRealm(testing.NewUserRealm(owner))
+	mustPanic("withdraw beyond unreserved", func() {
+		WithdrawBankroll(cross(cur), Bankroll()-ReservedLiability()+1)
+	})
+
+	// Legit reveals settle the bet; a second reveal must be refused.
+	testing.SetHeight(r.BetDeadline + 1)
+	testing.SetRealm(testing.NewUserRealm(player))
+	PlayerReveal(cross(cur), betID, "rej-player-secret")
+	assertAccountingDelta(t, base)
+	mustPanic("double player reveal", func() { PlayerReveal(cross(cur), betID, "rej-player-secret") })
+	testing.SetRealm(testing.NewUserRealm(owner))
+	HouseReveal(cross(cur), roundID, "house-secret-rej")
+	assertAccountingDelta(t, base)
+	mustPanic("double house reveal", func() { HouseReveal(cross(cur), roundID, "house-secret-rej") })
+	if !b.Resolved || !r.Finalized {
+		t.Fatal("round must finalize after both reveals")
+	}
+	assertAccountingDelta(t, base)
+	assertScenarioClosed(t, base)
+}
+
+func TestHouseDiceDistribution(cur realm, t *testing.T) {
+	// Same sample size and statistical bounds as TestDiceDistribution:
+	// 3000 streams = 6000 dice, expected 1000 per face (sigma ~29,
+	// tolerance +-175 ~ 6 sigma); sum 7 expected 500 (sigma ~20,
+	// tolerance +-120); sums 2 and 12 expected ~83 (range 30..140).
+	// The house secret is fixed while player secrets and bet ids vary,
+	// mirroring real rounds where one house secret serves many bets.
+	var faces [7]int
+	var sums [13]int
+	for i := 0; i < 3000; i++ {
+		playerSecret := "hdist-" + strconv.Itoa(i)
+		prefix := []byte("taverndice/hroll/v2")
+		prefix = encField(prefix, "hdist-house")
+		prefix = encField(prefix, playerSecret)
+		prefix = encU64(prefix, uint64(7))
+		prefix = encU64(prefix, uint64(i+1))
+		d1, d2 := diceStream(prefix)
+		if d1 < 1 || d1 > 6 || d2 < 1 || d2 > 6 {
+			t.Fatalf("house die out of range 1..6: (%d,%d) at sample %d", d1, d2, i)
+		}
+		if got := houseRoll("hdist-house", playerSecret, 7, i+1); got != d1+d2 {
+			t.Fatalf("houseRoll must equal its diceStream sum: got %d want %d at sample %d", got, d1+d2, i)
+		}
+		faces[d1]++
+		faces[d2]++
+		sums[d1+d2]++
+	}
+	for f := 1; f <= 6; f++ {
+		if faces[f] < 825 || faces[f] > 1175 {
+			t.Fatalf("house face %d count %d outside [825,1175] (expected ~1000)", f, faces[f])
+		}
+	}
+	if sums[7] < 380 || sums[7] > 620 {
+		t.Fatalf("house sum 7 count %d outside [380,620] (expected ~500)", sums[7])
+	}
+	if sums[2] < 30 || sums[2] > 140 {
+		t.Fatalf("house sum 2 count %d outside [30,140] (expected ~83)", sums[2])
+	}
+	if sums[12] < 30 || sums[12] > 140 {
+		t.Fatalf("house sum 12 count %d outside [30,140] (expected ~83)", sums[12])
+	}
+	for s := 2; s <= 12; s++ {
+		if s != 7 && sums[s] >= sums[7] {
+			t.Fatalf("house sum %d count %d must be below sum 7 count %d", s, sums[s], sums[7])
+		}
+	}
+	// The three bet bands must track their 2d6 probabilities:
+	// Low (2-6) 15/36, Seven 6/36, High (8-12) 15/36 of 3000 rolls.
+	low := sums[2] + sums[3] + sums[4] + sums[5] + sums[6]
+	high := sums[8] + sums[9] + sums[10] + sums[11] + sums[12]
+	if low < 1075 || low > 1425 {
+		t.Fatalf("house Low band count %d outside [1075,1425] (expected ~1250)", low)
+	}
+	if high < 1075 || high > 1425 {
+		t.Fatalf("house High band count %d outside [1075,1425] (expected ~1250)", high)
+	}
+}
+
+func openDuelForTest(cur realm, who address, stake int64, secret string) int {
+	testing.SetRealm(testing.NewUserRealm(who))
+	testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+	testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", stake}})
+	return OpenDuel(cross(cur), stake, CommitOf(secret))
+}
+
+func acceptDuelForTest(cur realm, who address, id int, stake int64, secret string) {
+	testing.SetRealm(testing.NewUserRealm(who))
+	testing.SetOriginSend(chain.Coins{{"ugnot", stake}})
+	testing.IssueCoins(pkgAddr, chain.Coins{{"ugnot", stake}})
+	AcceptDuel(cross(cur), id, CommitOf(secret))
+}
+
+func listIDs(s string) []int {
+	if s == "" {
+		return nil
+	}
+	var ids []int
+	for _, line := range strings.Split(s, "\n") {
+		f := strings.Fields(line)
+		id, err := strconv.Atoi(f[1])
+		if err != nil {
+			panic("unparseable ListDuels line: " + line)
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func listAllIDs(status int) []int {
+	var all []int
+	for offset := 0; ; offset += 50 {
+		page := listIDs(ListDuels(status, offset, 50))
+		if len(page) == 0 {
+			return all
+		}
+		all = append(all, page...)
+	}
+}
+
+func containsID(ids []int, want int) bool {
+	for _, id := range ids {
+		if id == want {
+			return true
+		}
+	}
+	return false
+}
+
+func lineFor(s string, id int) string {
+	for _, line := range strings.Split(s, "\n") {
+		if strings.HasPrefix(line, "duel "+strconv.Itoa(id)+" ") {
+			return line
+		}
+	}
+	return ""
+}
+
+func TestDuelCount(cur realm, t *testing.T) {
+	before := DuelCount()
+	if before != len(duels) {
+		t.Fatalf("DuelCount %d must equal stored duels %d", before, len(duels))
+	}
+	who := chain.PackageAddress("gno.land/r/test/count-challenger")
+	for i := 0; i < 3; i++ {
+		openDuelForTest(cur, who, 100, "count-secret-"+strconv.Itoa(i))
+	}
+	if DuelCount() != before+3 {
+		t.Fatalf("DuelCount after 3 opens: got %d want %d", DuelCount(), before+3)
+	}
+	if DuelCount() != len(duels) {
+		t.Fatalf("DuelCount %d must equal stored duels %d", DuelCount(), len(duels))
+	}
+}
+
+func TestListDuelsAscending(cur realm, t *testing.T) {
+	who := chain.PackageAddress("gno.land/r/test/asc-challenger")
+	var mine []int
+	for i := 0; i < 3; i++ {
+		mine = append(mine, openDuelForTest(cur, who, 100, "asc-secret-"+strconv.Itoa(i)))
+	}
+	all := listAllIDs(-1)
+	for i := 1; i < len(all); i++ {
+		if all[i] <= all[i-1] {
+			t.Fatalf("ids must strictly ascend: %d after %d", all[i], all[i-1])
+		}
+	}
+	tail := all[len(all)-3:]
+	for i := 0; i < 3; i++ {
+		if tail[i] != mine[i] {
+			t.Fatalf("newest duels must enumerate last in creation order: got %v want %v", tail, mine)
+		}
+	}
+}
+
+func TestListDuelsStatusFilter(cur realm, t *testing.T) {
+	challenger := chain.PackageAddress("gno.land/r/test/filter-challenger")
+	opponent := chain.PackageAddress("gno.land/r/test/filter-opponent")
+	openID := openDuelForTest(cur, challenger, 100, "filter-open")
+	settledID := openDuelForTest(cur, challenger, 100, "filter-settled")
+	matchedID := openDuelForTest(cur, challenger, 100, "filter-matched-c")
+	acceptDuelForTest(cur, opponent, matchedID, 100, "filter-matched-o")
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	CancelOpenDuel(cross(cur), settledID)
+
+	open := listAllIDs(0)
+	matched := listAllIDs(1)
+	settled := listAllIDs(2)
+	all := listAllIDs(-1)
+	if !containsID(open, openID) || containsID(open, matchedID) || containsID(open, settledID) {
+		t.Fatal("open filter must contain only the open duel of this test")
+	}
+	if !containsID(matched, matchedID) || containsID(matched, openID) || containsID(matched, settledID) {
+		t.Fatal("matched filter must contain only the matched duel of this test")
+	}
+	if !containsID(settled, settledID) || containsID(settled, openID) || containsID(settled, matchedID) {
+		t.Fatal("settled filter must contain only the settled duel of this test")
+	}
+	if !containsID(all, openID) || !containsID(all, matchedID) || !containsID(all, settledID) {
+		t.Fatal("status -1 must contain every duel")
+	}
+	if got := ListDuels(7, 0, 50); got != "" {
+		t.Fatalf("unknown status must match nothing, got %q", got)
+	}
+}
+
+func TestListDuelsPagination(cur realm, t *testing.T) {
+	who := chain.PackageAddress("gno.land/r/test/page-challenger")
+	for i := 0; i < 5; i++ {
+		openDuelForTest(cur, who, 100, "page-secret-"+strconv.Itoa(i))
+	}
+	full := listAllIDs(0)
+	var paged []int
+	for offset := 0; ; offset += 2 {
+		page := listIDs(ListDuels(0, offset, 2))
+		if len(page) == 0 {
+			break
+		}
+		paged = append(paged, page...)
+	}
+	if len(paged) != len(full) {
+		t.Fatalf("paged total %d != full total %d (duplication or omission)", len(paged), len(full))
+	}
+	for i := range full {
+		if paged[i] != full[i] {
+			t.Fatalf("page order diverges at %d: got %d want %d", i, paged[i], full[i])
+		}
+	}
+	mid := listIDs(ListDuels(0, 1, 2))
+	if len(mid) != 2 || mid[0] != full[1] || mid[1] != full[2] {
+		t.Fatalf("offset must count filtered results: got %v want [%d %d]", mid, full[1], full[2])
+	}
+}
+
+func TestListDuelsLimitClamp(cur realm, t *testing.T) {
+	who := chain.PackageAddress("gno.land/r/test/clamp-challenger")
+	base := len(listAllIDs(0))
+	for i := 0; i < 55; i++ {
+		openDuelForTest(cur, who, 100, "clamp-secret-"+strconv.Itoa(i))
+	}
+	if got := len(listIDs(ListDuels(0, base, 100))); got != 50 {
+		t.Fatalf("limit 100 must clamp to 50, got %d", got)
+	}
+	if got := len(listIDs(ListDuels(0, base, 0))); got != 20 {
+		t.Fatalf("limit 0 must default to 20, got %d", got)
+	}
+	if got := len(listIDs(ListDuels(0, base, -3))); got != 20 {
+		t.Fatalf("negative limit must default to 20, got %d", got)
+	}
+	if got := len(listIDs(ListDuels(0, base, 7))); got != 7 {
+		t.Fatalf("limit 7 must return 7, got %d", got)
+	}
+}
+
+func TestOpenDuelDeadlineNotActive(cur realm, t *testing.T) {
+	challenger := chain.PackageAddress("gno.land/r/test/deadline-challenger")
+	opponent := chain.PackageAddress("gno.land/r/test/deadline-opponent")
+	openID := openDuelForTest(cur, challenger, 100, "deadline-open")
+	matchedID := openDuelForTest(cur, challenger, 100, "deadline-matched-c")
+	acceptDuelForTest(cur, opponent, matchedID, 100, "deadline-matched-o")
+
+	openLine := lineFor(ListDuels(0, 0, 50), openID)
+	if openLine == "" {
+		// The open duel may sit past the first page; page through.
+		for offset := 0; openLine == ""; offset += 50 {
+			page := ListDuels(0, offset, 50)
+			if page == "" {
+				t.Fatal("open duel not listed")
+			}
+			openLine = lineFor(page, openID)
+		}
+	}
+	if !strings.Contains(openLine, "deadline -") {
+		t.Fatalf("open duel must not show an active deadline: %q", openLine)
+	}
+	if strings.Contains(openLine, strconv.FormatInt(duels[openID].Deadline, 10)) {
+		t.Fatalf("open duel line leaks provisional deadline: %q", openLine)
+	}
+	want := "deadline " + strconv.FormatInt(duels[matchedID].Deadline, 10)
+	if got := lineFor(ListDuels(1, 0, 50), matchedID); !strings.Contains(got, want) {
+		t.Fatalf("matched duel must show its reveal deadline %q: %q", want, got)
+	}
+	if got := GetDuel(openID); !strings.Contains(got, "deadline -") {
+		t.Fatalf("GetDuel(open) must not show an active deadline: %q", got)
+	}
+	if got := GetDuel(matchedID); !strings.Contains(got, want) {
+		t.Fatalf("GetDuel(matched) must show its reveal deadline %q: %q", want, got)
+	}
+}
+
+func TestGetDuelExtendedOutput(cur realm, t *testing.T) {
+	challenger := chain.PackageAddress("gno.land/r/test/getduel-challenger")
+	opponent := chain.PackageAddress("gno.land/r/test/getduel-opponent")
+	id := openDuelForTest(cur, challenger, 250, "getduel-c")
+	acceptDuelForTest(cur, opponent, id, 250, "getduel-o")
+	testing.SetRealm(testing.NewUserRealm(challenger))
+	Reveal(cross(cur), id, "getduel-c")
+
+	out := GetDuel(id)
+	oldPrefix := "duel " + strconv.Itoa(id) + " stake 250ugnot status 1 winner "
+	if !strings.HasPrefix(out, oldPrefix) {
+		t.Fatalf("GetDuel must preserve legacy fields: %q", out)
+	}
+	for _, want := range []string{
+		"challenger " + challenger.String(),
+		"opponent " + opponent.String(),
+		"deadline " + strconv.FormatInt(duels[id].Deadline, 10),
+		"revealedc 1 revealedo 0",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("GetDuel missing %q: %q", want, out)
+		}
+	}
+}
+
+func TestGettersReadOnly(cur realm, t *testing.T) {
+	challenger := chain.PackageAddress("gno.land/r/test/readonly-challenger")
+	opponent := chain.PackageAddress("gno.land/r/test/readonly-opponent")
+	id := openDuelForTest(cur, challenger, 100, "readonly-c")
+	acceptDuelForTest(cur, opponent, id, 100, "readonly-o")
+
+	before := ledgerBaseline()
+	reservedBefore := ReservedLiability()
+	countBefore := DuelCount()
+	duelsBefore := map[int]Duel{}
+	for k, d := range duels {
+		duelsBefore[k] = *d
+	}
+	balancesBefore := map[address]int64{
+		challenger: ugnotBalance(challenger),
+		opponent:   ugnotBalance(opponent),
+		owner:      ugnotBalance(owner),
+	}
+
+	_ = DuelCount()
+	_ = ListDuels(-1, 0, 50)
+	_ = ListDuels(0, 3, 7)
+	_ = ListDuels(1, 0, 0)
+	_ = ListDuels(2, 0, 100)
+	_ = GetDuel(id)
+	_ = FeeJar()
+	_ = Bankroll()
+	_ = ReservedLiability()
+
+	if after := ledgerBaseline(); after != before {
+		t.Fatalf("getters changed ledgers: %+v -> %+v", before, after)
+	}
+	if ReservedLiability() != reservedBefore || DuelCount() != countBefore {
+		t.Fatal("getters changed reserved liability or duel count")
+	}
+	if len(duels) != len(duelsBefore) {
+		t.Fatal("getters changed duel storage size")
+	}
+	for k, d := range duels {
+		if *d != duelsBefore[k] {
+			t.Fatalf("getters changed duel %d: %+v -> %+v", k, duelsBefore[k], *d)
+		}
+	}
+	for addr, bal := range balancesBefore {
+		if ugnotBalance(addr) != bal {
+			t.Fatalf("getters moved coins for %s", addr.String())
+		}
 	}
 }
