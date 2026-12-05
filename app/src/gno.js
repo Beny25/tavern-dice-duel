@@ -8,18 +8,26 @@ export const CHAIN_ID = 'onyx-1';
 export const RPC_URL = 'https://rpc.onyx.testnets.gno.land:443';
 export const EXPLORER_TX = 'https://onyx.testnets.gno.land/transactions/details?txhash=';
 
-const RPC_ENDPOINT = '/api/rpc';
+const RPC_ENDPOINTS = [RPC_URL, '/api/rpc'];
 
 async function rpc(method, params) {
-  const res = await fetch(RPC_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: '1', method, params }),
-  });
-  if (!res.ok) throw new Error(`RPC HTTP ${res.status}`);
-  const d = await res.json();
-  if (d.error) throw new Error(d.error.message || 'RPC error');
-  return d.result;
+  let lastErr;
+  for (const endpoint of RPC_ENDPOINTS) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: '1', method, params }),
+      });
+      if (!res.ok) throw new Error(`RPC HTTP ${res.status}`);
+      const d = await res.json();
+      if (d.error) throw new Error(d.error.message || 'RPC error');
+      return d.result;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr;
 }
 
 function b64encode(str) {
