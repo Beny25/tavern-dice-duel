@@ -1,0 +1,538 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  adenaAvailable,
+  callRealm,
+  commitOf,
+  connectAdena,
+  getAccount,
+  getBet,
+  getDuel,
+  getHeight,
+  gnotToUgnot,
+  houseState,
+  listAllDuels,
+  loadSecret,
+  myBetIds,
+  newSecret,
+  parseReturnedInt,
+  payoutFor,
+  saveMyBet,
+  saveSecret,
+  ugnotToGnot,
+} from './gno.js';
+
+const STATUS_LABEL = ['Open', 'In reveal', 'Settled'];
+const BET_LABEL = ['Low (2–6)', 'Seven', 'High (8–12)'];
+const BET_MULT = ['2.3×', '5.7×', '2.3×'];
+
+function shortAddr(a) {
+  return a ? `${a.slice(0, 8)}…${a.slice(-5)}` : '—';
+}
+
+export default function App() {
+  const [tab, setTab] = useState('pvp');
+  const [address, setAddress] = useState('');
+  const [balance, setBalance] = useState(null);
+  const [height, setHeight] = useState(0);
+  const [openDuels, setOpenDuels] = useState([]);
+  const [myDuels, setMyDuels] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [house, setHouse] = useState(null);
+  const [myBets, setMyBets] = useState([]);
+  const [toasts, setToasts] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [backup, setBackup] = useState(null);
+  const [stakeInput, setStakeInput] = useState('0.1');
+  const [betType, setBetType] = useState(0);
+  const [betStake, setBetStake] = useState('0.1');
+  const [betPayout, setBetPayout] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const toastId = useRef(0);
+
+  const toast = useCallback((kind, text) => {
+    const id = ++toastId.current;
+    setToasts((t) => [...t, { id, kind, text }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 9000);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [h, open, all, hs] = await Promise.all([
+        getHeight(),
+        listAllDuels(0),
+        listAllDuels(-1),
+        houseState(),
+      ]);
+      setHeight(h);
+      setOpenDuels(open);
+      setHouse(hs);
+      setHistory(all.filter((d) => d.status === 2).slice(-20).reverse());
+      if (address) {
+        const mine = all.filter(
+          (d) => d.challenger === address || d.opponent === address,
+        );
+        const detailed = await Promise.all(mine.map((d) => getDuel(d.id).catch(() => d)));
+        setMyDuels(detailed.reverse());
+        const acct = await getAccount(address);
+        if (acct) setBalance(acct.ugnot);
+        const bets = await Promise.all(
+          myBetIds(address).map((id) => getBet(id).catch(() => null)),
+        );
+        setMyBets(bets.filter(Boolean).reverse());
+      }
+    } catch (e) {
+      toast('error', `Chain read failed: ${e.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }, [address, toast]);
+
+  useEffect(() => {
+    refresh();
+    const t = setInterval(refresh, 12000);
+    return () => clearInterval(t);
+  }, [refresh]);
+
+  useEffect(() => {
+    const stake = gnotToUgnot(betStake || '0');
+    if (stake >= 100) payoutFor(betType, stake).then(setBetPayout).catch(() => setBetPayout(null));
+    else setBetPayout(null);
+  }, [betType, betStake]);
+
+  async function onConnect() {
+    try {
+      setBusy(true);
+      const addr = await connectAdena();
+      setAddress(addr);
+      toast('ok', `Connected ${shortAddr(addr)}`);
+    } catch (e) {
+      toast('error', e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runTx(label, fn) {
+    if (!address) {
+      toast('error', 'Connect your Adena wallet first.');
+      return null;
+    }
+    setBusy(true);
+    toast('pending', `${label} — approve in Adena…`);
+    try {
+      const res = await fn();
+      toast('ok', `${label} confirmed${res.hash ? ` · ${res.hash.slice(0, 12)}…` : ''}`);
+      await refresh();
+      return res;
+    } catch (e) {
+      toast('error', `${label} failed: ${e.message}`);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function withBackup(kind, proceed) {
+    const secret = newSecret();
+    setBackup({ kind, secret, proceed });
+  }
+
+  async function createDuel() {
+    const stake = gnotToUgnot(stakeInput);
+    if (!(stake > 0)) return toast('error', 'Enter a positive stake.');
+    withBackup('duel', async (secret) => {
+      const commitment = await commitOf(secret);
+      const res = await runTx('Open duel', () =>
+        callRealm({ from: address, func: 'OpenDuel', args: [stake, commitment], send: `${stake}ugnot` }),
+      );
+      if (res) {
+        const id = parseReturnedInt(res.retText);
+        if (id) {
+          saveSecret('duel', id, address, secret);
+          toast('ok', `Duel #${id} is open. Secret saved in this browser.`);
+        } else {
+          toast('error', 'Duel opened but id not returned — check the list and keep your backup secret.');
+        }
+        await refresh();
+      }
+    });
+  }
+
+  async function joinDuel(duel) {
+    withBackup('duel', async (secret) => {
+      const commitment = await commitOf(secret);
+      const res = await runTx(`Join duel #${duel.id}`, () =>
+        callRealm({
+          from: address,
+          func: 'AcceptDuel',
+          args: [duel.id, commitment],
+          send: `${duel.stake}ugnot`,
+        }),
+      );
+      if (res) {
+        saveSecret('duel', duel.id, address, secret);
+        toast('ok', 'Matched! Reveal your secret before the deadline.');
+        await refresh();
+      }
+    });
+  }
+
+  async function revealDuel(duel) {
+    const secret = loadSecret('duel', duel.id, address);
+    if (!secret) return toast('error', 'Secret not found in this browser. Use Restore.');
+    await runTx(`Reveal duel #${duel.id}`, () =>
+      callRealm({ from: address, func: 'Reveal', args: [duel.id, secret] }),
+    );
+  }
+
+  async function restoreSecret(kind, id) {
+    const secret = window.prompt(`Paste your backup secret for ${kind} #${id}:`);
+    if (!secret) return;
+    saveSecret(kind, id, address, secret.trim());
+    toast('ok', 'Secret restored in this browser.');
+    refresh();
+  }
+
+  async function placeBet() {
+    if (!house?.round) return toast('error', 'No active house round.');
+    const stake = gnotToUgnot(betStake);
+    if (stake < 100) return toast('error', 'Minimum house stake is 100 ugnot.');
+    withBackup('bet', async (secret) => {
+      const commitment = await commitOf(secret);
+      const res = await runTx('Place house bet', () =>
+        callRealm({
+          from: address,
+          func: 'HouseBet',
+          args: [house.round.id, betType, stake, commitment],
+          send: `${stake}ugnot`,
+        }),
+      );
+      if (res) {
+        const id = parseReturnedInt(res.retText);
+        if (id) {
+          saveSecret('bet', id, address, secret);
+          saveMyBet(address, id);
+          toast('ok', `Bet #${id} placed. Reveal after betting closes.`);
+        }
+        await refresh();
+      }
+    });
+  }
+
+  async function revealBet(bet) {
+    const secret = loadSecret('bet', bet.id, address);
+    if (!secret) return toast('error', 'Secret not found in this browser. Use Restore.');
+    await runTx(`Reveal bet #${bet.id}`, () =>
+      callRealm({ from: address, func: 'PlayerReveal', args: [bet.id, secret] }),
+    );
+  }
+
+  const blocksLeft = (deadline) => (deadline == null ? null : deadline - height);
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-mark">⚄</span>
+          <div>
+            <div className="brand-name">Tavern Dice Duel</div>
+            <div className="brand-sub">Provably fair dice · real escrow</div>
+          </div>
+        </div>
+        <nav className="tabs">
+          <button className={tab === 'pvp' ? 'tab active' : 'tab'} onClick={() => setTab('pvp')}>
+            PvP Arena
+          </button>
+          <button className={tab === 'house' ? 'tab active' : 'tab'} onClick={() => setTab('house')}>
+            House Table
+          </button>
+          <button className={tab === 'history' ? 'tab active' : 'tab'} onClick={() => setTab('history')}>
+            History
+          </button>
+        </nav>
+        <div className="wallet">
+          <span className="net-badge">Onyx Testnet · #{height || '…'}</span>
+          {address ? (
+            <div className="wallet-info">
+              <span className="addr">{shortAddr(address)}</span>
+              <span className="bal">{balance == null ? '…' : `${ugnotToGnot(balance)} GNOT`}</span>
+            </div>
+          ) : (
+            <button className="btn gold" onClick={onConnect} disabled={busy}>
+              {adenaAvailable() ? 'Connect Adena' : 'Install Adena'}
+            </button>
+          )}
+        </div>
+      </header>
+
+      {loading && <div className="loading">Reading the chain…</div>}
+
+      {tab === 'pvp' && (
+        <main>
+          <section className="panel hero">
+            <h1>PvP Dice Duel</h1>
+            <p>
+              Both duelists escrow GNOT and commit a secret hash. After both reveal, the dice
+              derive from <em>both</em> secrets — higher two-dice sum takes the pot minus a 1%
+              tavern fee. Ties refund. Never reveal, and your opponent claims the pot.
+            </p>
+            <div className="create-row">
+              <label>
+                Stake (GNOT)
+                <input value={stakeInput} onChange={(e) => setStakeInput(e.target.value)} inputMode="decimal" />
+              </label>
+              <button className="btn gold" onClick={createDuel} disabled={busy || !address}>
+                Open a duel
+              </button>
+              {!address && <span className="hint">Connect Adena to play.</span>}
+            </div>
+          </section>
+
+          <section className="panel">
+            <h2>Open duels</h2>
+            {openDuels.length === 0 && <p className="muted">No open duels right now. Open one above.</p>}
+            <div className="cards">
+              {openDuels.map((d) => (
+                <article className="card" key={d.id}>
+                  <div className="card-head">
+                    <span className="duel-id">Duel #{d.id}</span>
+                    <span className="stake">{ugnotToGnot(d.stake)} GNOT</span>
+                  </div>
+                  <div className="row"><span>Challenger</span><code>{shortAddr(d.challenger)}</code></div>
+                  <div className="row"><span>Status</span><span>{STATUS_LABEL[d.status]}</span></div>
+                  {address && d.challenger === address ? (
+                    <button
+                      className="btn ghost"
+                      disabled={busy}
+                      onClick={() => runTx(`Cancel duel #${d.id}`, () =>
+                        callRealm({ from: address, func: 'CancelOpenDuel', args: [d.id] }))}
+                    >
+                      Cancel &amp; refund
+                    </button>
+                  ) : (
+                    <button className="btn gold" disabled={busy || !address} onClick={() => joinDuel(d)}>
+                      Join for {ugnotToGnot(d.stake)} GNOT
+                    </button>
+                  )}
+                </article>
+              ))}
+            </div>
+          </section>
+
+          {address && (
+            <section className="panel">
+              <h2>My duels</h2>
+              {myDuels.length === 0 && <p className="muted">You have no duels yet.</p>}
+              <div className="cards">
+                {myDuels.map((d) => {
+                  const iAmC = d.challenger === address;
+                  const myRevealed = iAmC ? d.revealedC : d.revealedO;
+                  const left = blocksLeft(d.deadline);
+                  return (
+                    <article className="card" key={d.id}>
+                      <div className="card-head">
+                        <span className="duel-id">Duel #{d.id}</span>
+                        <span className="stake">{ugnotToGnot(d.stake)} GNOT</span>
+                      </div>
+                      <div className="row"><span>Opponent</span><code>{shortAddr(iAmC ? d.opponent : d.challenger)}</code></div>
+                      <div className="row"><span>Status</span><span>{STATUS_LABEL[d.status]}</span></div>
+                      {d.status === 1 && (
+                        <div className="row">
+                          <span>Reveal deadline</span>
+                          <span>{left > 0 ? `${left} blocks left` : 'passed — timeout claimable'}</span>
+                        </div>
+                      )}
+                      {d.status === 2 && (
+                        <div className="row">
+                          <span>Result</span>
+                          <span>{d.winner ? (d.winner === address ? '🏆 You won' : 'Opponent won') : 'Tie — refunded'}</span>
+                        </div>
+                      )}
+                      {d.status === 1 && !myRevealed && left > 0 && (
+                        <>
+                          <button className="btn gold" disabled={busy} onClick={() => revealDuel(d)}>Reveal my secret</button>
+                          <button className="btn ghost small" onClick={() => restoreSecret('duel', d.id)}>Restore secret</button>
+                        </>
+                      )}
+                      {d.status === 1 && left <= 0 && (
+                        <button
+                          className="btn gold"
+                          disabled={busy}
+                          onClick={() => runTx(`Claim timeout #${d.id}`, () =>
+                            callRealm({ from: address, func: 'ClaimTimeout', args: [d.id] }))}
+                        >
+                          Claim timeout
+                        </button>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </main>
+      )}
+
+      {tab === 'house' && (
+        <main>
+          <section className="panel hero">
+            <h1>House Table</h1>
+            <p>
+              Play solo against the tavern bankroll. The house commits its secret before betting
+              opens; your roll derives from both secrets. If the house never reveals, revealed
+              bets win automatically at full payout. House edge ≈ 4.2%, shown in the open.
+            </p>
+            <div className="stats">
+              <div><span>Bankroll</span><strong>{house ? `${ugnotToGnot(house.bankroll)} GNOT` : '…'}</strong></div>
+              <div><span>Reserved</span><strong>{house ? `${ugnotToGnot(house.reserved)} GNOT` : '…'}</strong></div>
+              <div>
+                <span>Round</span>
+                <strong>{house?.round ? `#${house.round.id} · ${house.round.state}` : 'none active'}</strong>
+              </div>
+              {house?.round && (
+                <div>
+                  <span>Betting closes</span>
+                  <strong>{Math.max(0, house.round.betDeadline - height)} blocks</strong>
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="panel">
+            <h2>Place a bet</h2>
+            <div className="bet-types">
+              {BET_LABEL.map((label, i) => (
+                <button key={label} className={betType === i ? 'bet-type active' : 'bet-type'} onClick={() => setBetType(i)}>
+                  {label}<small>pays {BET_MULT[i]}</small>
+                </button>
+              ))}
+            </div>
+            <div className="create-row">
+              <label>
+                Stake (GNOT)
+                <input value={betStake} onChange={(e) => setBetStake(e.target.value)} inputMode="decimal" />
+              </label>
+              <span className="payout">
+                {betPayout != null ? `Win returns ${ugnotToGnot(betPayout)} GNOT` : ''}
+              </span>
+              <button className="btn gold" onClick={placeBet} disabled={busy || !address || !house?.round}>
+                Place bet
+              </button>
+            </div>
+            {!house?.round && <p className="muted">The keeper opens rounds regularly — check back in a moment.</p>}
+          </section>
+
+          {address && (
+            <section className="panel">
+              <h2>My bets</h2>
+              {myBets.length === 0 && <p className="muted">No bets from this browser yet.</p>}
+              <div className="cards">
+                {myBets.map((b) => (
+                  <article className="card" key={b.id}>
+                    <div className="card-head">
+                      <span className="duel-id">Bet #{b.id}</span>
+                      <span className="stake">{ugnotToGnot(b.stake)} GNOT</span>
+                    </div>
+                    <div className="row"><span>Round</span><span>#{b.roundId}</span></div>
+                    <div className="row"><span>Type</span><span>{BET_LABEL[b.betType]}</span></div>
+                    <div className="row">
+                      <span>Result</span>
+                      <span>{b.roll > 0 ? `rolled ${b.roll} · paid ${ugnotToGnot(b.payout)} GNOT` : b.payout > 0 ? `paid ${ugnotToGnot(b.payout)} GNOT` : 'pending'}</span>
+                    </div>
+                    {b.roll === 0 && b.payout === 0 && (
+                      <>
+                        <button className="btn gold" disabled={busy} onClick={() => revealBet(b)}>Reveal my secret</button>
+                        <button className="btn ghost small" onClick={() => restoreSecret('bet', b.id)}>Restore secret</button>
+                      </>
+                    )}
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+        </main>
+      )}
+
+      {tab === 'history' && (
+        <main>
+          <section className="panel">
+            <h2>Recent settled duels</h2>
+            {history.length === 0 && <p className="muted">No settled duels yet.</p>}
+            <div className="cards">
+              {history.map((d) => (
+                <article className="card" key={d.id}>
+                  <div className="card-head">
+                    <span className="duel-id">Duel #{d.id}</span>
+                    <span className="stake">{ugnotToGnot(d.stake)} GNOT</span>
+                  </div>
+                  <div className="row"><span>Challenger</span><code>{shortAddr(d.challenger)}</code></div>
+                  <div className="row"><span>Opponent</span><code>{shortAddr(d.opponent)}</code></div>
+                  <div className="row"><span>Pot</span><span>{ugnotToGnot(d.stake * 2)} GNOT</span></div>
+                </article>
+              ))}
+            </div>
+          </section>
+        </main>
+      )}
+
+      <footer className="footer">
+        Tavern Dice Duel on Gno Onyx testnet · Realm{' '}
+        <code>gno.land/r/g1x65…y3vk/taverndice</code> · Testnet GNOT has no monetary value.
+      </footer>
+
+      {backup && (
+        <div className="modal-backdrop">
+          <div className="modal">
+            <h3>Back up your secret</h3>
+            <p>
+              Your {backup.kind} secret is generated in this browser and stored only here. If you
+              lose it before revealing, you lose the {backup.kind === 'duel' ? 'duel' : 'bet'} on
+              timeout — nobody can recover it for you.
+            </p>
+            <code className="secret-box">{backup.secret}</code>
+            <div className="modal-actions">
+              <button
+                className="btn ghost"
+                onClick={() => {
+                  navigator.clipboard?.writeText(backup.secret);
+                  toast('ok', 'Secret copied.');
+                }}
+              >
+                Copy secret
+              </button>
+              <button
+                className="btn ghost"
+                onClick={() => {
+                  const blob = new Blob([backup.secret], { type: 'text/plain' });
+                  const a = document.createElement('a');
+                  a.href = URL.createObjectURL(blob);
+                  a.download = `tavern-dice-secret-${backup.kind}.txt`;
+                  a.click();
+                }}
+              >
+                Download
+              </button>
+              <button
+                className="btn gold"
+                onClick={async () => {
+                  const { proceed, secret } = backup;
+                  setBackup(null);
+                  await proceed(secret);
+                }}
+              >
+                Saved — continue
+              </button>
+              <button className="btn ghost" onClick={() => setBackup(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="toasts">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>
+        ))}
+      </div>
+    </div>
+  );
+}
