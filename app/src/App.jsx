@@ -29,6 +29,87 @@ function shortAddr(a) {
   return a ? `${a.slice(0, 8)}…${a.slice(-5)}` : '—';
 }
 
+// Mobile browsers cannot run the Adena extension, so gameplay is desktop-only.
+// Reads stay fully available; only transaction actions are gated.
+function useIsMobile() {
+  const [isMobile, setIsMobile] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(pointer: coarse)');
+    const uaMobile =
+      navigator.userAgentData?.mobile ??
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    const update = () =>
+      setIsMobile(Boolean(uaMobile) || (mq.matches && window.innerWidth <= 820));
+    update();
+    mq.addEventListener?.('change', update);
+    window.addEventListener('resize', update);
+    return () => {
+      mq.removeEventListener?.('change', update);
+      window.removeEventListener('resize', update);
+    };
+  }, []);
+  return isMobile;
+}
+
+const MOBILE_MSG =
+  'Desktop required for gameplay. Tavern Dice Duel can be explored on mobile, but connecting an Adena wallet and playing require a desktop browser with the Adena extension.';
+
+// ---- Dice animation (visual only; never produces game numbers) ----
+// Rolling shows real pip faces spinning. Settled state shows a tavern token
+// plus the contract-reported result: House exposes only the roll sum (2-12),
+// PvP exposes only the winner — individual faces are never fabricated.
+const PIP_MAP = {
+  1: [4],
+  2: [0, 8],
+  3: [0, 4, 8],
+  4: [0, 2, 6, 8],
+  5: [0, 2, 4, 6, 8],
+  6: [0, 2, 3, 5, 6, 8],
+};
+const DIE_FACES = [
+  ['front', 1],
+  ['back', 6],
+  ['right', 3],
+  ['left', 4],
+  ['top', 5],
+  ['bottom', 2],
+];
+
+function Die({ delay }) {
+  return (
+    <div className="dice-scene" aria-hidden="true">
+      <div className="dice rolling" style={{ animationDelay: delay }}>
+        {DIE_FACES.map(([side, value]) => (
+          <div key={side} className={`dice-face face-${side}`}>
+            {Array.from({ length: 9 }, (_, i) => (
+              <span key={i} className={PIP_MAP[value].includes(i) ? 'pip on' : 'pip'} />
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DicePair({ state, sum, label }) {
+  if (state === 'rolling') {
+    return (
+      <div className="dice-pair" role="status" aria-label="Dice rolling">
+        <Die delay="0s" />
+        <Die delay="0.14s" />
+        <span className="dice-caption">Rolling…</span>
+      </div>
+    );
+  }
+  return (
+    <div className={`dice-pair settled ${state}`} role="status">
+      <span className="dice-token" aria-hidden="true">⚄</span>
+      {sum != null && <span className="dice-sum">Rolled {sum}</span>}
+      {label && <span className="dice-caption">{label}</span>}
+    </div>
+  );
+}
+
 export default function App() {
   const [tab, setTab] = useState('pvp');
   const [address, setAddress] = useState('');
@@ -47,6 +128,8 @@ export default function App() {
   const [betStake, setBetStake] = useState('0.1');
   const [betPayout, setBetPayout] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [rolling, setRolling] = useState({});
+  const isMobile = useIsMobile();
   const toastId = useRef(0);
 
   const toast = useCallback((kind, text) => {
@@ -100,6 +183,10 @@ export default function App() {
   }, [betType, betStake]);
 
   async function onConnect() {
+    if (isMobile) {
+      toast('error', MOBILE_MSG);
+      return;
+    }
     try {
       setBusy(true);
       const addr = await connectAdena();
@@ -113,6 +200,10 @@ export default function App() {
   }
 
   async function runTx(label, fn) {
+    if (isMobile) {
+      toast('error', MOBILE_MSG);
+      return null;
+    }
     if (!address) {
       toast('error', 'Connect your Adena wallet first.');
       return null;
@@ -138,6 +229,7 @@ export default function App() {
   }
 
   async function createDuel() {
+    if (isMobile) return toast('error', MOBILE_MSG);
     const stake = gnotToUgnot(stakeInput);
     if (!(stake > 0)) return toast('error', 'Enter a positive stake.');
     withBackup('duel', async (secret) => {
@@ -159,6 +251,7 @@ export default function App() {
   }
 
   async function joinDuel(duel) {
+    if (isMobile) return toast('error', MOBILE_MSG);
     withBackup('duel', async (secret) => {
       const commitment = await commitOf(secret);
       const res = await runTx(`Join duel #${duel.id}`, () =>
@@ -180,9 +273,12 @@ export default function App() {
   async function revealDuel(duel) {
     const secret = loadSecret('duel', duel.id, address);
     if (!secret) return toast('error', 'Secret not found in this browser. Use Restore.');
+    const key = `duel:${duel.id}`;
+    setRolling((r) => ({ ...r, [key]: true }));
     await runTx(`Reveal duel #${duel.id}`, () =>
       callRealm({ from: address, func: 'Reveal', args: [duel.id, secret] }),
     );
+    setRolling((r) => ({ ...r, [key]: false }));
   }
 
   async function restoreSecret(kind, id) {
@@ -194,6 +290,7 @@ export default function App() {
   }
 
   async function placeBet() {
+    if (isMobile) return toast('error', MOBILE_MSG);
     if (!house?.round) return toast('error', 'No active house round.');
     const stake = gnotToUgnot(betStake);
     if (stake < 100) return toast('error', 'Minimum house stake is 100 ugnot.');
@@ -222,9 +319,12 @@ export default function App() {
   async function revealBet(bet) {
     const secret = loadSecret('bet', bet.id, address);
     if (!secret) return toast('error', 'Secret not found in this browser. Use Restore.');
+    const key = `bet:${bet.id}`;
+    setRolling((r) => ({ ...r, [key]: true }));
     await runTx(`Reveal bet #${bet.id}`, () =>
       callRealm({ from: address, func: 'PlayerReveal', args: [bet.id, secret] }),
     );
+    setRolling((r) => ({ ...r, [key]: false }));
   }
 
   const blocksLeft = (deadline) => (deadline == null ? null : deadline - height);
@@ -252,18 +352,36 @@ export default function App() {
         </nav>
         <div className="wallet">
           <span className="net-badge">Onyx Testnet · #{height || '…'}</span>
+          {isMobile && <span className="ro-badge">Mobile · Read-only</span>}
+          <a
+            className="btn ghost faucet-btn"
+            href="https://faucet.gno.land/"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Official Gno.land faucet for Onyx Testnet GNOT. Testnet GNOT has no real monetary value."
+          >
+            Get Testnet GNOT
+          </a>
           {address ? (
             <div className="wallet-info">
               <span className="addr">{shortAddr(address)}</span>
               <span className="bal">{balance == null ? '…' : `${ugnotToGnot(balance)} GNOT`}</span>
             </div>
           ) : (
-            <button className="btn gold" onClick={onConnect} disabled={busy}>
-              {adenaAvailable() ? 'Connect Adena' : 'Install Adena'}
+            <button className="btn gold" onClick={onConnect} disabled={busy || isMobile}>
+              {isMobile ? 'Desktop required' : adenaAvailable() ? 'Connect Adena' : 'Install Adena'}
             </button>
           )}
         </div>
       </header>
+
+      {isMobile && (
+        <div className="mobile-banner" role="note">
+          <strong>Desktop required for gameplay.</strong> Tavern Dice Duel can be explored on
+          mobile, but connecting an Adena wallet and playing require a desktop browser with the
+          Adena extension.
+        </div>
+      )}
 
       {loading && <div className="loading">Reading the chain…</div>}
 
@@ -281,11 +399,18 @@ export default function App() {
                 Stake (GNOT)
                 <input value={stakeInput} onChange={(e) => setStakeInput(e.target.value)} inputMode="decimal" />
               </label>
-              <button className="btn gold" onClick={createDuel} disabled={busy || !address}>
+              <button className="btn gold" onClick={createDuel} disabled={busy || !address || isMobile}>
                 Open a duel
               </button>
-              {!address && <span className="hint">Connect Adena to play.</span>}
+              {!address && !isMobile && <span className="hint">Connect Adena to play.</span>}
             </div>
+            <p className="faucet-note">
+              Need GNOT to play? The{' '}
+              <a href="https://faucet.gno.land/" target="_blank" rel="noopener noreferrer">
+                official Gno.land faucet
+              </a>{' '}
+              provides Onyx Testnet GNOT. Testnet GNOT has no real monetary value.
+            </p>
           </section>
 
           <section className="panel">
@@ -303,14 +428,14 @@ export default function App() {
                   {address && d.challenger === address ? (
                     <button
                       className="btn ghost"
-                      disabled={busy}
+                      disabled={busy || isMobile}
                       onClick={() => runTx(`Cancel duel #${d.id}`, () =>
                         callRealm({ from: address, func: 'CancelOpenDuel', args: [d.id] }))}
                     >
                       Cancel &amp; refund
                     </button>
                   ) : (
-                    <button className="btn gold" disabled={busy || !address} onClick={() => joinDuel(d)}>
+                    <button className="btn gold" disabled={busy || !address || isMobile} onClick={() => joinDuel(d)}>
                       Join for {ugnotToGnot(d.stake)} GNOT
                     </button>
                   )}
@@ -348,16 +473,26 @@ export default function App() {
                           <span>{d.winner ? (d.winner === address ? '🏆 You won' : 'Opponent won') : 'Tie — refunded'}</span>
                         </div>
                       )}
+                      {rolling[`duel:${d.id}`] ? (
+                        <DicePair state="rolling" />
+                      ) : d.status === 2 ? (
+                        <DicePair
+                          state={d.winner ? (d.winner === address ? 'win' : 'lose') : 'tie'}
+                          label={d.winner ? (d.winner === address ? 'Victory' : 'Defeat') : 'Tie — stakes refunded'}
+                        />
+                      ) : d.status === 1 && myRevealed ? (
+                        <DicePair state="waiting" label="Waiting for opponent to reveal…" />
+                      ) : null}
                       {d.status === 1 && !myRevealed && left > 0 && (
                         <>
-                          <button className="btn gold" disabled={busy} onClick={() => revealDuel(d)}>Reveal my secret</button>
+                          <button className="btn gold" disabled={busy || isMobile} onClick={() => revealDuel(d)}>Reveal my secret</button>
                           <button className="btn ghost small" onClick={() => restoreSecret('duel', d.id)}>Restore secret</button>
                         </>
                       )}
                       {d.status === 1 && left <= 0 && (
                         <button
                           className="btn gold"
-                          disabled={busy}
+                          disabled={busy || isMobile}
                           onClick={() => runTx(`Claim timeout #${d.id}`, () =>
                             callRealm({ from: address, func: 'ClaimTimeout', args: [d.id] }))}
                         >
@@ -415,7 +550,7 @@ export default function App() {
               <span className="payout">
                 {betPayout != null ? `Win returns ${ugnotToGnot(betPayout)} GNOT` : ''}
               </span>
-              <button className="btn gold" onClick={placeBet} disabled={busy || !address || !house?.round}>
+              <button className="btn gold" onClick={placeBet} disabled={busy || !address || !house?.round || isMobile}>
                 Place bet
               </button>
             </div>
@@ -439,9 +574,18 @@ export default function App() {
                       <span>Result</span>
                       <span>{b.roll > 0 ? `rolled ${b.roll} · paid ${ugnotToGnot(b.payout)} GNOT` : b.payout > 0 ? `paid ${ugnotToGnot(b.payout)} GNOT` : 'pending'}</span>
                     </div>
+                    {rolling[`bet:${b.id}`] ? (
+                      <DicePair state="rolling" />
+                    ) : b.roll > 0 ? (
+                      <DicePair
+                        state={b.payout > 0 ? 'win' : 'lose'}
+                        sum={b.roll}
+                        label={b.payout > 0 ? `Won ${ugnotToGnot(b.payout)} GNOT` : 'No payout'}
+                      />
+                    ) : null}
                     {b.roll === 0 && b.payout === 0 && (
                       <>
-                        <button className="btn gold" disabled={busy} onClick={() => revealBet(b)}>Reveal my secret</button>
+                        <button className="btn gold" disabled={busy || isMobile} onClick={() => revealBet(b)}>Reveal my secret</button>
                         <button className="btn ghost small" onClick={() => restoreSecret('bet', b.id)}>Restore secret</button>
                       </>
                     )}
