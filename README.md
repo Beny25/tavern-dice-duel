@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banner.png" alt="Tavern Dice Duel — Roll · Challenge · Win on Gno.land" width="100%">
+</p>
+
 # Tavern Dice Duel
 
 > Welcome, traveler. Pull up a chair and prepare your dice.

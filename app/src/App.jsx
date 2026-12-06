@@ -827,7 +827,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="brand-mark">⚄</span>
+          <img className="brand-logo" src={`${import.meta.env.BASE_URL}logo.png`} alt="" width="44" height="44" />
           <div>
             <div className="brand-name">Tavern Dice Duel</div>
             <div className="brand-sub">Provably fair dice · real escrow</div>
@@ -879,6 +879,15 @@ export default function App() {
           )}
         </div>
       </header>
+
+      <div className="hero-banner">
+        <img
+          src={`${import.meta.env.BASE_URL}banner.webp`}
+          alt="Tavern Dice Duel — Roll · Challenge · Win on Gno.land"
+          width="1600"
+          height="686"
+        />
+      </div>
 
       {isMobile && (
         <div className="mobile-banner" role="note">
