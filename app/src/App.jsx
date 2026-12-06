@@ -12,6 +12,9 @@ import {
   houseState,
   listAllDuels,
   loadSecret,
+  loadPendingSecret,
+  clearPendingSecret,
+  savePendingSecret,
   myBetIds,
   newSecret,
   parseReturnedInt,
@@ -182,6 +185,24 @@ export default function App() {
     else setBetPayout(null);
   }, [betType, betStake]);
 
+  // Restore an existing Adena session on load (site already established):
+  // a refresh must not strand the player on the Connect button.
+  useEffect(() => {
+    if (isMobile) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const addr = await connectAdena();
+        if (!cancelled && addr) setAddress(addr);
+      } catch (_) {
+        /* not established yet — the Connect button handles first connect */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isMobile]);
+
   async function onConnect() {
     if (isMobile) {
       toast('error', MOBILE_MSG);
@@ -233,6 +254,7 @@ export default function App() {
     const stake = gnotToUgnot(stakeInput);
     if (!(stake > 0)) return toast('error', 'Enter a positive stake.');
     withBackup('duel', async (secret) => {
+      savePendingSecret('duel', address, secret);
       const commitment = await commitOf(secret);
       const res = await runTx('Open duel', () =>
         callRealm({ from: address, func: 'OpenDuel', args: [stake, commitment], send: `${stake}ugnot` }),
@@ -241,6 +263,7 @@ export default function App() {
         const id = parseReturnedInt(res.retText);
         if (id) {
           saveSecret('duel', id, address, secret);
+          clearPendingSecret('duel', address);
           toast('ok', `Duel #${id} is open. Secret saved in this browser.`);
         } else {
           toast('error', 'Duel opened but id not returned — check the list and keep your backup secret.');
@@ -253,6 +276,7 @@ export default function App() {
   async function joinDuel(duel) {
     if (isMobile) return toast('error', MOBILE_MSG);
     withBackup('duel', async (secret) => {
+      savePendingSecret('duel', address, secret);
       const commitment = await commitOf(secret);
       const res = await runTx(`Join duel #${duel.id}`, () =>
         callRealm({
@@ -264,6 +288,7 @@ export default function App() {
       );
       if (res) {
         saveSecret('duel', duel.id, address, secret);
+        clearPendingSecret('duel', address);
         toast('ok', 'Matched! Reveal your secret before the deadline.');
         await refresh();
       }
@@ -271,14 +296,15 @@ export default function App() {
   }
 
   async function revealDuel(duel) {
-    const secret = loadSecret('duel', duel.id, address);
+    const secret = loadSecret('duel', duel.id, address) || loadPendingSecret('duel', address);
     if (!secret) return toast('error', 'Secret not found in this browser. Use Restore.');
     const key = `duel:${duel.id}`;
     setRolling((r) => ({ ...r, [key]: true }));
-    await runTx(`Reveal duel #${duel.id}`, () =>
+    const res = await runTx(`Reveal duel #${duel.id}`, () =>
       callRealm({ from: address, func: 'Reveal', args: [duel.id, secret] }),
     );
     setRolling((r) => ({ ...r, [key]: false }));
+    if (res) clearPendingSecret('duel', address);
   }
 
   async function restoreSecret(kind, id) {
@@ -620,8 +646,30 @@ export default function App() {
       )}
 
       <footer className="footer">
-        Tavern Dice Duel on Gno Onyx testnet · Realm{' '}
-        <code>gno.land/r/g1x65…y3vk/taverndice</code> · Testnet GNOT has no monetary value.
+        <div>
+          Tavern Dice Duel on Gno Onyx testnet · Realm{' '}
+          <a
+            href="https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            gno.land/r/g1x65…y3vk/taverndice
+          </a>{' '}
+          · Deployed at block 1646278 · Testnet GNOT has no monetary value.
+        </div>
+        <div className="footer-links">
+          <a href="https://github.com/Beny25/tavern-dice-duel" target="_blank" rel="noopener noreferrer">
+            GitHub
+          </a>
+          <span aria-hidden="true">·</span>
+          <a href="https://x.com/alidepok1" target="_blank" rel="noopener noreferrer">
+            X @alidepok1
+          </a>
+          <span aria-hidden="true">·</span>
+          <a href="https://faucet.gno.land/" target="_blank" rel="noopener noreferrer">
+            Testnet faucet
+          </a>
+        </div>
       </footer>
 
       {backup && (

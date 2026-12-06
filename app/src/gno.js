@@ -216,6 +216,21 @@ export function saveSecret(kind, id, addr, secret) {
 export function loadSecret(kind, id, addr) {
   return localStorage.getItem(secretKey(kind, id, addr));
 }
+
+// Pending secrets: saved the moment the backup modal is confirmed, BEFORE
+// the transaction broadcasts, so a refresh or crash mid-transaction can
+// never strand a stake without its secret. Moved to the duel/bet key once
+// the on-chain id is known.
+const pendingKey = (kind, addr) => `tdd-secret-pending:${kind}:${addr}`;
+export function savePendingSecret(kind, addr, secret) {
+  localStorage.setItem(pendingKey(kind, addr), secret);
+}
+export function loadPendingSecret(kind, addr) {
+  return localStorage.getItem(pendingKey(kind, addr));
+}
+export function clearPendingSecret(kind, addr) {
+  localStorage.removeItem(pendingKey(kind, addr));
+}
 export function saveMyBet(addr, betId) {
   const key = `tdd-bets:${addr}`;
   const list = JSON.parse(localStorage.getItem(key) || '[]');
@@ -252,7 +267,13 @@ export async function connectAdena() {
   }
   const establish = await adena.AddEstablish('Tavern Dice Duel');
   if (establish && establish.status === 'failure') {
-    throw new Error(establish.message || 'Connection rejected');
+    // Adena reports "already connected" as a failure once the site is
+    // established (e.g. after a page refresh). That is a connected state,
+    // not a rejection: fall through to GetAccount and restore the session.
+    const msg = String(establish.message || '');
+    if (!/already connected/i.test(msg)) {
+      throw new Error(msg || 'Connection rejected');
+    }
   }
   const account = await adena.GetAccount();
   const addr = account?.data?.address || account?.address;
