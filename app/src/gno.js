@@ -389,27 +389,34 @@ export async function verifyBetResult(r) {
   }
 }
 
-// Discover the connected player's bets directly from chain state by
-// scanning bet ids, so the bet list (and its Reveal button) never depends
-// solely on this browser having recorded the id at bet time. Stops after
-// three consecutive missing ids; hard cap keeps the scan bounded.
-export async function discoverMyBets(addr) {
-  const found = [];
-  let misses = 0;
-  for (let id = 1; id <= 500 && misses < 3; id += 1) {
+// Fetch the connected player's house bets with their v3 results by
+// scanning bet ids upward from 1 (the realm has no BetCount getter).
+// The scan stops at the first qeval panic ("no such bet") and is hard-
+// capped so it stays bounded as the realm grows. Player matching is
+// case-insensitive: Adena and chain text may differ in address casing.
+export async function fetchMyBets(addr) {
+  const mine = [];
+  const target = String(addr || '').toLowerCase();
+  if (!target) return mine;
+  for (let id = 1; id <= 200; id += 1) {
+    let bet;
     try {
-      const bet = await getBet(id);
-      if (!bet || !bet.player) {
-        misses += 1;
-        continue;
-      }
-      misses = 0;
-      if (bet.player === addr) found.push(bet);
+      bet = await getBet(id);
     } catch (_) {
-      misses += 1;
+      break; // qeval panic: no such bet — end of the id space
+    }
+    if (!bet || !bet.player) break;
+    if (bet.player.toLowerCase() === target) {
+      let result = null;
+      try {
+        result = await betResult(id);
+      } catch (_) {
+        /* result unreadable — card falls back to GetBet fields */
+      }
+      mine.push({ bet, result });
     }
   }
-  return found;
+  return mine.sort((a, b) => b.bet.id - a.bet.id);
 }
 
 // ---- Commitments (must match realm hash v2 exactly) ----

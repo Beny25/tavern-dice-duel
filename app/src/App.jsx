@@ -6,9 +6,9 @@ import {
   callRealm,
   commitOf,
   connectAdena,
-  discoverMyBets,
   duelCommitment,
   duelResult,
+  fetchMyBets,
   getAccount,
   getBet,
   getDuel,
@@ -184,7 +184,7 @@ function betOutcomeLabel(result) {
     case 'lose':
       return { kind: 'lose', label: 'No payout' };
     case 'house-timeout-win':
-      return { kind: 'win', label: `House never revealed — won ${ugnotToGnot(result.payout)} GNOT` };
+      return { kind: 'win', label: 'House never revealed — full win paid' };
     case 'refund':
       return { kind: 'neutral', label: 'Stake refunded' };
     case 'forfeit':
@@ -192,6 +192,50 @@ function betOutcomeLabel(result) {
     default:
       return null;
   }
+}
+
+// One house-bet history card: round, type, stake, real dice when a roll
+// happened, outcome by BetResult sub-status, payout, and the local
+// verification badge. Used in the House section and the History tab so
+// past house results (including house-timeout wins) stay visible.
+function BetHistoryCard({ bet, result, verified }) {
+  const outcome = betOutcomeLabel(result);
+  const pending = !result || result.result === 'pending';
+  return (
+    <article className="card">
+      <div className="card-head">
+        <span className="duel-id">Bet #{bet.id}</span>
+        <span className="stake">{ugnotToGnot(bet.stake)} GNOT</span>
+      </div>
+      <div className="row"><span>Round</span><span>#{bet.roundId}</span></div>
+      <div className="row"><span>Type</span><span>{BET_LABEL[bet.betType]}</span></div>
+      <div className="row">
+        <span>Result</span>
+        <span>{pending ? 'Pending' : outcome?.label || 'Settled'}</span>
+      </div>
+      {result?.dice && (
+        <div className="duel-dice-line">
+          <span>Roll</span>
+          <DiceFaces dice={result.dice} sum={result.sum} />
+        </div>
+      )}
+      {!pending && (
+        <div className="row">
+          <span>Payout</span>
+          <span>{ugnotToGnot(result.payout)} GNOT</span>
+        </div>
+      )}
+      {result?.dice && (
+        <DicePair
+          state={outcome?.kind || 'neutral'}
+          dice={result.dice}
+          sum={result.sum}
+          label={outcome?.label}
+        />
+      )}
+      {verified && <p className="verified-badge">✓ Verified locally</p>}
+    </article>
+  );
 }
 
 function usePrefersReducedMotion() {
@@ -552,26 +596,30 @@ export default function App() {
         }
         const acct = await getAccount(address);
         if (acct) setBalance(acct.ugnot);
-        const stored = await Promise.all(
-          myBetIds(address).map((id) => getBet(id).catch(() => null)),
+        // House bets come from chain state (fetchMyBets scans GetBet ids
+        // and joins BetResult), merged with any ids this browser recorded
+        // locally so nothing placed here can disappear from view.
+        const fetched = await fetchMyBets(address).catch(() => []);
+        const byId = new Map(fetched.map(({ bet, result }) => [bet.id, { bet, result }]));
+        const localIds = myBetIds(address).filter((id) => !byId.has(id));
+        await Promise.all(
+          localIds.map(async (id) => {
+            const bet = await getBet(id).catch(() => null);
+            if (!bet) return;
+            const result = await betResult(id).catch(() => null);
+            byId.set(id, { bet, result });
+          }),
         );
-        const discovered = await discoverMyBets(address).catch(() => []);
-        const byId = new Map();
-        [...stored.filter(Boolean), ...discovered].forEach((b) => byId.set(b.id, b));
-        byId.forEach((b) => saveMyBet(address, b.id));
-        const bets = [...byId.values()].sort((a, b) => b.id - a.id);
-        setMyBets(bets);
+        const entries = [...byId.values()].sort((a, b) => b.bet.id - a.bet.id);
+        entries.forEach(({ bet }) => saveMyBet(address, bet.id));
+        setMyBets(entries.map(({ bet }) => bet));
         const bResults = {};
         const bVerifs = {};
         await Promise.all(
-          bets.map(async (b) => {
-            try {
-              const r = await betResult(b.id);
-              bResults[b.id] = r;
-              bVerifs[`bet:${b.id}`] = await verifyBetResult(r);
-            } catch (_) {
-              /* pending bets have no result yet */
-            }
+          entries.map(async ({ bet, result }) => {
+            if (!result) return;
+            bResults[bet.id] = result;
+            bVerifs[`bet:${bet.id}`] = await verifyBetResult(result);
           }),
         );
         if (Object.keys(bResults).length) {
@@ -1133,9 +1181,11 @@ export default function App() {
           {address && (
             <section className="panel">
               <h2>My bets</h2>
-              {myBets.length === 0 && <p className="muted">No bets from this browser yet.</p>}
+              {myBets.filter((b) => !betResults[b.id] || betResults[b.id].result === 'pending').length === 0 && (
+                <p className="muted">No active bets right now — settled bets live in My house bets below.</p>
+              )}
               <div className="cards">
-                {myBets.map((b) => (
+                {myBets.filter((b) => !betResults[b.id] || betResults[b.id].result === 'pending').map((b) => (
                   <article className="card" key={b.id}>
                     <div className="card-head">
                       <span className="duel-id">Bet #{b.id}</span>
@@ -1194,6 +1244,22 @@ export default function App() {
                       )
                     )}
                   </article>
+                ))}
+              </div>
+            </section>
+          )}
+          {address && (
+            <section className="panel">
+              <h2>My house bets</h2>
+              {myBets.length === 0 && <p className="muted">No house bets yet — your settled results will live here.</p>}
+              <div className="cards">
+                {myBets.map((b) => (
+                  <BetHistoryCard
+                    key={b.id}
+                    bet={b}
+                    result={betResults[b.id]}
+                    verified={!!verified[`bet:${b.id}`]}
+                  />
                 ))}
               </div>
             </section>
@@ -1314,6 +1380,22 @@ export default function App() {
               ))}
             </div>
           </section>
+          {address && (
+            <section className="panel">
+              <h2>My house bets</h2>
+              {myBets.length === 0 && <p className="muted">No house bets yet.</p>}
+              <div className="cards">
+                {myBets.map((b) => (
+                  <BetHistoryCard
+                    key={b.id}
+                    bet={b}
+                    result={betResults[b.id]}
+                    verified={!!verified[`bet:${b.id}`]}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
         </main>
       )}
 
