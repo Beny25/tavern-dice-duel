@@ -327,32 +327,44 @@ function Hourglass() {
   );
 }
 
-function SearchingState({ acceptDeadline, height, heightAt }) {
+function WaitingState({ label, deadline, height, heightAt, expiredLabel }) {
   const now = useNowTick(true);
-  if (acceptDeadline == null || !height) {
+  if (deadline == null || !height) {
     return (
       <div className="searching" role="status">
         <Hourglass />
-        <span>Searching for opponent…</span>
+        <span>{label}</span>
       </div>
     );
   }
   const elapsed = heightAt ? (now - heightAt) / 1000 : 0;
-  const secondsLeft = (acceptDeadline - height) * SECONDS_PER_BLOCK - elapsed;
+  const secondsLeft = (deadline - height) * SECONDS_PER_BLOCK - elapsed;
   if (secondsLeft <= 0) {
     return (
       <div className="searching expired" role="status">
         <Hourglass />
-        <span>Accept window closed — stake refundable</span>
+        <span>{expiredLabel || label}</span>
       </div>
     );
   }
   return (
     <div className="searching" role="status">
       <Hourglass />
-      <span>Searching for opponent…</span>
+      <span>{label}</span>
       <span className="searching-countdown">{formatCountdown(secondsLeft)}</span>
     </div>
+  );
+}
+
+function SearchingState({ acceptDeadline, height, heightAt }) {
+  return (
+    <WaitingState
+      label="Searching for opponent…"
+      deadline={acceptDeadline}
+      height={height}
+      heightAt={heightAt}
+      expiredLabel="Accept window closed — stake refundable"
+    />
   );
 }
 
@@ -989,6 +1001,24 @@ export default function App() {
                           <span>{left > 0 ? `${left} blocks left` : 'passed — timeout claimable'}</span>
                         </div>
                       )}
+                      {d.status === 1 && myRevealed && (
+                        <WaitingState
+                          label="Waiting for opponent to reveal…"
+                          deadline={d.deadline}
+                          height={height}
+                          heightAt={heightAt}
+                          expiredLabel="Reveal window closed — timeout claimable"
+                        />
+                      )}
+                      {d.status === 1 && !myRevealed && left > 0 && (
+                        <WaitingState
+                          label="Matched — reveal before the deadline"
+                          deadline={d.deadline}
+                          height={height}
+                          heightAt={heightAt}
+                          expiredLabel="Reveal window closed — timeout claimable"
+                        />
+                      )}
                       {d.status === 2 && (
                         <div className="row">
                           <span>Result</span>
@@ -1016,8 +1046,6 @@ export default function App() {
                           sum={iAmC ? duelResults[d.id]?.sumC : duelResults[d.id]?.sumO}
                           label={duelOutcome(duelResults[d.id], d, address).label}
                         />
-                      ) : d.status === 1 && myRevealed ? (
-                        <DicePair state="waiting" label="Waiting for opponent to reveal…" />
                       ) : null}
                       {d.status === 1 && !myRevealed && left > 0 && (
                         <>
@@ -1134,10 +1162,27 @@ export default function App() {
                       />
                     ) : null}
                     {(!betResults[b.id] || betResults[b.id].result === 'pending') && b.roll === 0 && b.payout === 0 && (
-                      <>
-                        <button className="btn gold" disabled={busy || isMobile} onClick={() => revealBet(b)}>Reveal my secret</button>
-                        <button className="btn ghost small" onClick={() => restoreSecret('bet', b.id)}>Restore secret</button>
-                      </>
+                      betResults[b.id]?.secretP ? (
+                        <WaitingState
+                          label="Waiting for the house to reveal…"
+                          deadline={house?.round?.id === b.roundId ? house.round.revealDeadline : null}
+                          height={height}
+                          heightAt={heightAt}
+                          expiredLabel="House reveal window closed — settlement pending"
+                        />
+                      ) : (
+                        <>
+                          <WaitingState
+                            label="Reveal before the deadline"
+                            deadline={house?.round?.id === b.roundId ? house.round.revealDeadline : null}
+                            height={height}
+                            heightAt={heightAt}
+                            expiredLabel="Reveal window closed — settlement pending"
+                          />
+                          <button className="btn gold" disabled={busy || isMobile} onClick={() => revealBet(b)}>Reveal my secret</button>
+                          <button className="btn ghost small" onClick={() => restoreSecret('bet', b.id)}>Restore secret</button>
+                        </>
+                      )
                     )}
                   </article>
                 ))}
