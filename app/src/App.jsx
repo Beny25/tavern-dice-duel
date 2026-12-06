@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   adenaAvailable,
+  betCommitment,
   callRealm,
   commitOf,
   connectAdena,
   discoverMyBets,
+  duelCommitment,
   getAccount,
   getBet,
   getDuel,
@@ -114,6 +116,151 @@ function DicePair({ state, sum, label }) {
   );
 }
 
+// ---- Searching state (v2 accept window) ----
+// Onyx blocks land roughly every 3.3s; the countdown is an estimate
+// anchored to the last chain-height read and ticked locally each second.
+const SECONDS_PER_BLOCK = 3.3;
+
+function useNowTick(active) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+function formatCountdown(totalSeconds) {
+  const s = Math.max(0, Math.round(totalSeconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function Hourglass() {
+  return (
+    <span className="hourglass" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path d="M6 2h12M6 22h12M7 2v4l5 5 5-5V2M7 22v-4l5-5 5 5v4" strokeLinecap="round" strokeLinejoin="round" />
+        <path className="hourglass-sand" d="M12 13l-2.2 3.4h4.4L12 13z" fill="currentColor" stroke="none" />
+      </svg>
+    </span>
+  );
+}
+
+function SearchingState({ acceptDeadline, height, heightAt }) {
+  const now = useNowTick(true);
+  if (acceptDeadline == null || !height) {
+    return (
+      <div className="searching" role="status">
+        <Hourglass />
+        <span>Searching for opponent…</span>
+      </div>
+    );
+  }
+  const elapsed = heightAt ? (now - heightAt) / 1000 : 0;
+  const secondsLeft = (acceptDeadline - height) * SECONDS_PER_BLOCK - elapsed;
+  if (secondsLeft <= 0) {
+    return (
+      <div className="searching expired" role="status">
+        <Hourglass />
+        <span>Accept window closed — stake refundable</span>
+      </div>
+    );
+  }
+  return (
+    <div className="searching" role="status">
+      <Hourglass />
+      <span>Searching for opponent…</span>
+      <span className="searching-countdown">{formatCountdown(secondsLeft)}</span>
+    </div>
+  );
+}
+
+// ---- Intro carousel (first visit) ----
+// Four quick steps ending in PLAY, like a premium game tutorial. Shown
+// once (localStorage flag), skippable, reopenable from the header "?".
+// The dice between steps are the same visual-only rolling animation —
+// they never produce game numbers.
+const INTRO_KEY = 'tdd-intro-seen';
+const INTRO_STEPS = [
+  {
+    title: 'Welcome to the Tavern',
+    body: 'Two-player dice duels with real stakes escrowed on-chain. Face a real human in the PvP Arena, or play solo against the tavern bankroll at the House Table.',
+  },
+  {
+    title: 'Fair, proven on-chain',
+    body: 'Your secret is your arena ticket. Before any roll, only its hash is locked on-chain — nobody can peek or swap it. Both secrets together decide the dice, so neither side can rig the result.',
+  },
+  {
+    title: 'Two ways to play',
+    body: 'PvP: open a duel and the tavern searches for your opponent (about five minutes, then your stake refunds automatically). House: bet Low, Seven, or High against the bankroll — the keeper is bound by the same commitment, and if the house never reveals, revealed bets win in full.',
+  },
+  {
+    title: 'Ready?',
+    body: 'Connect the Adena wallet on desktop, back up your secret when prompted, and roll. This is a testnet game — GNOT is free from the faucet and has no monetary value.',
+  },
+];
+
+function IntroCarousel({ onClose }) {
+  const [step, setStep] = useState(0);
+  const [rollingStep, setRollingStep] = useState(false);
+  const last = step === INTRO_STEPS.length - 1;
+
+  function advance(next) {
+    setRollingStep(true);
+    setTimeout(() => {
+      setStep(next);
+      setRollingStep(false);
+    }, 450);
+  }
+
+  return (
+    <div className="modal-backdrop intro-backdrop">
+      <div className="modal intro-modal" role="dialog" aria-label="Introduction">
+        <div className="intro-dice" aria-hidden="true">
+          {rollingStep ? (
+            <>
+              <Die delay="0s" />
+              <Die delay="0.14s" />
+            </>
+          ) : (
+            <span className="dice-token intro-token">⚄</span>
+          )}
+        </div>
+        <div className="intro-step-label">
+          Step {step + 1} of {INTRO_STEPS.length}
+        </div>
+        <h3>{INTRO_STEPS[step].title}</h3>
+        <p>{INTRO_STEPS[step].body}</p>
+        <div className="intro-dots" aria-hidden="true">
+          {INTRO_STEPS.map((s, i) => (
+            <span key={s.title} className={i === step ? 'dot on' : 'dot'} />
+          ))}
+        </div>
+        <div className="modal-actions intro-actions">
+          <button className="btn ghost" onClick={onClose}>
+            Skip
+          </button>
+          {step > 0 && (
+            <button className="btn ghost" onClick={() => advance(step - 1)}>
+              Back
+            </button>
+          )}
+          {last ? (
+            <button className="btn gold intro-play" onClick={onClose}>
+              PLAY
+            </button>
+          ) : (
+            <button className="btn gold" onClick={() => advance(step + 1)}>
+              Next
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [tab, setTab] = useState('pvp');
   const [address, setAddress] = useState('');
@@ -133,6 +280,10 @@ export default function App() {
   const [betPayout, setBetPayout] = useState(null);
   const [loading, setLoading] = useState(true);
   const [rolling, setRolling] = useState({});
+  const [showIntro, setShowIntro] = useState(
+    () => typeof window !== 'undefined' && !localStorage.getItem(INTRO_KEY),
+  );
+  const [heightAt, setHeightAt] = useState(0);
   const isMobile = useIsMobile();
   const toastId = useRef(0);
 
@@ -151,6 +302,7 @@ export default function App() {
         houseState(),
       ]);
       setHeight(h);
+      setHeightAt(Date.now());
       setOpenDuels(open);
       setHouse(hs);
       setHistory(all.filter((d) => d.status === 2).slice(-20).reverse());
@@ -303,6 +455,22 @@ export default function App() {
   async function revealDuel(duel) {
     const secret = loadSecret('duel', duel.id, address) || loadPendingSecret('duel', address);
     if (!secret) return toast('error', 'Secret not found in this browser. Use Restore.');
+    // Pre-reveal verification (v2): check the secret against the
+    // commitment stored on-chain BEFORE broadcasting. A mismatch here
+    // means the stored secret is wrong — revealing would brick the
+    // duel, so stop and point at Restore instead.
+    try {
+      const side = duel.challenger === address ? 0 : 1;
+      const [mine, stored] = await Promise.all([commitOf(secret), duelCommitment(duel.id, side)]);
+      if (!stored || mine !== stored) {
+        return toast(
+          'error',
+          `Secret does not match the on-chain commitment for duel #${duel.id}. Reveal blocked — use Restore with your backup secret.`,
+        );
+      }
+    } catch (e) {
+      return toast('error', `Could not verify secret on-chain: ${e.message}`);
+    }
     const key = `duel:${duel.id}`;
     setRolling((r) => ({ ...r, [key]: true }));
     const res = await runTx(`Reveal duel #${duel.id}`, () =>
@@ -350,6 +518,18 @@ export default function App() {
   async function revealBet(bet) {
     const secret = loadSecret('bet', bet.id, address);
     if (!secret) return toast('error', 'Secret not found in this browser. Use Restore.');
+    // Same pre-reveal verification as PvP, against the bet commitment.
+    try {
+      const [mine, stored] = await Promise.all([commitOf(secret), betCommitment(bet.id)]);
+      if (!stored || mine !== stored) {
+        return toast(
+          'error',
+          `Secret does not match the on-chain commitment for bet #${bet.id}. Reveal blocked — use Restore with your backup secret.`,
+        );
+      }
+    } catch (e) {
+      return toast('error', `Could not verify secret on-chain: ${e.message}`);
+    }
     const key = `bet:${bet.id}`;
     setRolling((r) => ({ ...r, [key]: true }));
     await runTx(`Reveal bet #${bet.id}`, () =>
@@ -382,6 +562,14 @@ export default function App() {
           </button>
           <button className={tab === 'how' ? 'tab active' : 'tab'} onClick={() => setTab('how')}>
             How it works
+          </button>
+          <button
+            className="tab intro-reopen"
+            onClick={() => setShowIntro(true)}
+            title="Replay the intro tour"
+            aria-label="Replay the intro tour"
+          >
+            ?
           </button>
         </nav>
         <div className="wallet">
@@ -451,15 +639,30 @@ export default function App() {
             <h2>Open duels</h2>
             {openDuels.length === 0 && <p className="muted">No open duels right now. Open one above.</p>}
             <div className="cards">
-              {openDuels.map((d) => (
+              {openDuels.map((d) => {
+                const expired = d.acceptDeadline != null && height > d.acceptDeadline;
+                const mine = address && d.challenger === address;
+                return (
                 <article className="card" key={d.id}>
                   <div className="card-head">
                     <span className="duel-id">Duel #{d.id}</span>
                     <span className="stake">{ugnotToGnot(d.stake)} GNOT</span>
                   </div>
                   <div className="row"><span>Challenger</span><code>{shortAddr(d.challenger)}</code></div>
-                  <div className="row"><span>Status</span><span>{STATUS_LABEL[d.status]}</span></div>
-                  {address && d.challenger === address ? (
+                  <div className="row"><span>Status</span><span>{expired ? 'Expired — refundable' : STATUS_LABEL[d.status]}</span></div>
+                  {mine && (
+                    <SearchingState acceptDeadline={d.acceptDeadline} height={height} heightAt={heightAt} />
+                  )}
+                  {expired ? (
+                    <button
+                      className="btn gold"
+                      disabled={busy || !address || isMobile}
+                      onClick={() => runTx(`Refund duel #${d.id}`, () =>
+                        callRealm({ from: address, func: 'RefundExpiredDuel', args: [d.id] }))}
+                    >
+                      {mine ? 'Claim my refund' : 'Refund challenger'}
+                    </button>
+                  ) : mine ? (
                     <button
                       className="btn ghost"
                       disabled={busy || isMobile}
@@ -474,7 +677,8 @@ export default function App() {
                     </button>
                   )}
                 </article>
-              ))}
+                );
+              })}
             </div>
           </section>
 
@@ -495,6 +699,19 @@ export default function App() {
                       </div>
                       <div className="row"><span>Opponent</span><code>{shortAddr(iAmC ? d.opponent : d.challenger)}</code></div>
                       <div className="row"><span>Status</span><span>{STATUS_LABEL[d.status]}</span></div>
+                      {d.status === 0 && iAmC && (
+                        <SearchingState acceptDeadline={d.acceptDeadline} height={height} heightAt={heightAt} />
+                      )}
+                      {d.status === 0 && iAmC && d.acceptDeadline != null && height > d.acceptDeadline && (
+                        <button
+                          className="btn gold"
+                          disabled={busy || isMobile}
+                          onClick={() => runTx(`Refund duel #${d.id}`, () =>
+                            callRealm({ from: address, func: 'RefundExpiredDuel', args: [d.id] }))}
+                        >
+                          Claim my refund
+                        </button>
+                      )}
                       {d.status === 1 && (
                         <div className="row">
                           <span>Reveal deadline</span>
@@ -674,7 +891,11 @@ export default function App() {
             </ol>
             <p className="muted">
               PvP is fully operatorless: there is no house, no bot opponent, and no server that
-              can influence the result. An open duel waits for a real opponent to accept it.
+              can influence the result. An open duel waits about five minutes (90 blocks) for a
+              real opponent; if nobody accepts in time, the stake becomes refundable by anyone
+              and returns to the challenger in full — your GNOT is never stranded waiting.
+              Before you reveal, the app checks your secret against the commitment stored
+              on-chain, so a wrong secret is caught before it can cost you the duel.
             </p>
           </section>
 
@@ -732,13 +953,13 @@ export default function App() {
         <div>
           Tavern Dice Duel on Gno Onyx testnet · Realm{' '}
           <a
-            href="https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice"
+            href="https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice2"
             target="_blank"
             rel="noopener noreferrer"
           >
-            gno.land/r/g1x65…y3vk/taverndice
+            gno.land/r/g1x65…y3vk/taverndice2
           </a>{' '}
-          · Deployed at block 1646278 · Testnet GNOT has no monetary value.
+          · Deployed at block 1671072 · Testnet GNOT has no monetary value.
         </div>
         <div className="footer-links">
           <a href="https://github.com/Beny25/tavern-dice-duel" target="_blank" rel="noopener noreferrer">
@@ -754,6 +975,15 @@ export default function App() {
           </a>
         </div>
       </footer>
+
+      {showIntro && (
+        <IntroCarousel
+          onClose={() => {
+            localStorage.setItem(INTRO_KEY, '1');
+            setShowIntro(false);
+          }}
+        />
+      )}
 
       {backup && (
         <div className="modal-backdrop">

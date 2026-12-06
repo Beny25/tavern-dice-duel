@@ -3,7 +3,7 @@
 // vite proxy in dev). Writes go through the Adena extension.
 
 export const REALM_PATH =
-  'gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice';
+  'gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice2';
 export const CHAIN_ID = 'onyx-1';
 export const RPC_URL = 'https://rpc.onyx.testnets.gno.land:443';
 export const EXPLORER_TX = 'https://onyx.testnets.gno.land/transactions/details?txhash=';
@@ -83,7 +83,7 @@ export async function getAccount(addr) {
 
 export function parseDuelLine(line) {
   const f = line.split(' ');
-  // duel <id> challenger <addr> opponent <addr|-> stake <n>ugnot status <n> deadline <h|-> revealedc <0|1> revealedo <0|1>
+  // duel <id> challenger <addr> opponent <addr|-> stake <n>ugnot status <n> deadline <h|-> acceptdeadline <h|-> revealedc <0|1> revealedo <0|1>
   const get = (k) => {
     const i = f.indexOf(k);
     return i >= 0 ? f[i + 1] : '';
@@ -95,6 +95,10 @@ export function parseDuelLine(line) {
     stake: parseInt(get('stake'), 10),
     status: parseInt(get('status'), 10),
     deadline: get('deadline') === '-' ? null : parseInt(get('deadline'), 10),
+    acceptDeadline:
+      get('acceptdeadline') === '-' || get('acceptdeadline') === ''
+        ? null
+        : parseInt(get('acceptdeadline'), 10),
     revealedC: get('revealedc') === '1',
     revealedO: get('revealedo') === '1',
   };
@@ -133,6 +137,10 @@ export async function getDuel(id) {
     challenger: get('challenger'),
     opponent: get('opponent') === '-' ? '' : get('opponent'),
     deadline: get('deadline') === '-' ? null : parseInt(get('deadline'), 10),
+    acceptDeadline:
+      get('acceptdeadline') === '-' || get('acceptdeadline') === ''
+        ? null
+        : parseInt(get('acceptdeadline'), 10),
     revealedC: get('revealedc') === '1',
     revealedO: get('revealedo') === '1',
   };
@@ -185,6 +193,17 @@ export async function getBet(id) {
 
 export async function payoutFor(betType, stake) {
   return parseQInt(await qeval(`PayoutFor(${betType}, ${stake})`));
+}
+
+// Stored commitments (v2): let the client verify its secret against the
+// commitment actually on-chain BEFORE broadcasting a reveal, so a wrong
+// or corrupted secret is caught locally instead of bricking the reveal.
+export async function duelCommitment(id, side) {
+  return parseString(await qeval(`DuelCommitment(${id}, ${side})`));
+}
+
+export async function betCommitment(id) {
+  return parseString(await qeval(`BetCommitment(${id})`));
 }
 
 // Discover the connected player's bets directly from chain state by

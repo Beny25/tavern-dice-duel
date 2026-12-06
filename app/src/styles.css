@@ -226,3 +226,53 @@ input:focus { outline: 1px solid var(--gold-dim); }
   .wallet { flex-direction: column; }
   .wallet-info { align-items: center; }
 }
+
+/* ---- Searching state (v2 accept window) ---- */
+.searching {
+  display: flex; align-items: center; gap: 10px;
+  background: rgba(212, 175, 55, .07); border: 1px solid var(--gold-dim);
+  border-radius: 10px; padding: 10px 12px; margin: 10px 0;
+  color: var(--gold-2); font-size: 14px;
+}
+.searching.expired { color: var(--muted); border-color: var(--border); background: transparent; }
+.searching-countdown {
+  margin-left: auto; font-family: ui-monospace, monospace; font-size: 16px;
+  color: var(--gold); font-variant-numeric: tabular-nums;
+}
+.hourglass { display: inline-flex; color: var(--gold); animation: hourglass-flip 2.4s ease-in-out infinite; }
+.searching.expired .hourglass { animation: none; color: var(--muted); }
+.hourglass-sand { animation: hourglass-sand 2.4s ease-in-out infinite; transform-origin: 12px 12px; }
+@keyframes hourglass-flip {
+  0%, 45% { transform: rotate(0deg); }
+  55%, 95% { transform: rotate(180deg); }
+  100% { transform: rotate(360deg); }
+}
+@keyframes hourglass-sand {
+  0%, 45% { opacity: 1; }
+  55%, 95% { opacity: .25; }
+  100% { opacity: 1; }
+}
+
+/* ---- Intro carousel ---- */
+.intro-backdrop { z-index: 70; }
+.intro-modal { text-align: center; max-width: 560px; }
+.intro-dice {
+  display: flex; justify-content: center; align-items: center; gap: 14px;
+  min-height: 84px; margin-bottom: 6px;
+}
+.intro-token { font-size: 56px; color: var(--gold); line-height: 1; }
+.intro-step-label {
+  text-transform: uppercase; letter-spacing: .14em; font-size: 11px;
+  color: var(--muted); margin-bottom: 6px;
+}
+.intro-modal h3 { font-size: 24px; }
+.intro-modal p { font-size: 15px; min-height: 72px; }
+.intro-dots { display: flex; justify-content: center; gap: 8px; margin: 16px 0 20px; }
+.intro-dots .dot {
+  width: 9px; height: 9px; border-radius: 50%;
+  background: var(--border); transition: background .2s, transform .2s;
+}
+.intro-dots .dot.on { background: var(--gold); transform: scale(1.25); }
+.intro-actions { justify-content: center; }
+.intro-play { font-size: 18px; padding: 12px 42px; letter-spacing: .08em; }
+.intro-reopen { min-width: 36px; text-align: center; }
