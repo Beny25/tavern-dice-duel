@@ -380,6 +380,9 @@ export default function App() {
           <button className={tab === 'history' ? 'tab active' : 'tab'} onClick={() => setTab('history')}>
             History
           </button>
+          <button className={tab === 'how' ? 'tab active' : 'tab'} onClick={() => setTab('how')}>
+            How it works
+          </button>
         </nav>
         <div className="wallet">
           <span className="net-badge">Onyx Testnet · #{height || '…'}</span>
@@ -625,6 +628,81 @@ export default function App() {
               </div>
             </section>
           )}
+        </main>
+      )}
+
+      {tab === 'how' && (
+        <main>
+          <section className="panel hero">
+            <h1>How Tavern Dice Duel works</h1>
+            <p>
+              Tavern Dice Duel is a provably fair dice game on the Gno Onyx testnet. Every stake
+              is escrowed by the on-chain realm — no operator holds your funds, and every roll
+              can be verified by anyone on gnoweb. Testnet GNOT has no monetary value; grab
+              some from the official faucet and play for free.
+            </p>
+          </section>
+
+          <section className="panel">
+            <h2>The fairness trick: commit, then reveal</h2>
+            <p className="muted">
+              Dice on a blockchain need randomness nobody can rig. We use commit–reveal: each
+              player first publishes only a hash (commitment) of a secret generated in their
+              browser. After both sides are locked in, they reveal the secrets, and the dice
+              are derived from <em>both</em> secrets together. Neither side can change their
+              secret after seeing the other's, and neither secret alone decides the roll.
+            </p>
+            <ol className="steps">
+              <li><strong>Commit.</strong> Your secret stays in your browser; only its hash goes on-chain.</li>
+              <li><strong>Escrow.</strong> Both stakes are locked by the realm contract.</li>
+              <li><strong>Reveal.</strong> Secrets are published and checked against the hashes.</li>
+              <li><strong>Settle.</strong> The contract derives the dice and pays the winner automatically.</li>
+            </ol>
+            <p className="muted">
+              If a player never reveals, the timeout rules decide: the player who revealed
+              claims the pot; if neither reveals, both stakes are refunded.
+            </p>
+          </section>
+
+          <section className="panel">
+            <h2>PvP Arena — player vs player</h2>
+            <ol className="steps">
+              <li>Open a duel with a stake, or join an open duel from the list.</li>
+              <li>Back up your secret when prompted — losing it before revealing loses the duel on timeout.</li>
+              <li>Once matched, both players reveal before the deadline (100 blocks).</li>
+              <li>Higher two-dice sum wins the pot minus a 1% tavern fee. Ties refund both stakes.</li>
+            </ol>
+            <p className="muted">
+              PvP is fully operatorless: there is no house, no bot opponent, and no server that
+              can influence the result. An open duel waits for a real opponent to accept it.
+            </p>
+          </section>
+
+          <section className="panel">
+            <h2>House Table — play against the bankroll</h2>
+            <ol className="steps">
+              <li>The house commits its secret first, before betting opens.</li>
+              <li>Bet on <strong>Low (2–6)</strong> or <strong>High (8–12)</strong> at 2.3×, or <strong>Seven</strong> at 5.7×.</li>
+              <li>When betting closes, reveal your secret; the house reveals theirs.</li>
+              <li>Your roll derives from both secrets and the round pays out from the bankroll.</li>
+            </ol>
+            <p className="muted">
+              The house edge is about 4.2%, shown in the open. The keeper who runs the house
+              cannot cheat: the house secret is bound by its commitment before you bet, and if
+              the house ever fails to reveal, every revealed bet wins automatically at full
+              payout. Unrevealed bets are refunded.
+            </p>
+          </section>
+
+          <section className="panel">
+            <h2>Good to know</h2>
+            <ul className="steps">
+              <li>Desktop + the Adena wallet extension are required to play; mobile is read-only.</li>
+              <li>Your secret is generated locally and stored only in your browser — back it up.</li>
+              <li>Every duel, bet, and payout is public on-chain and verifiable on gnoweb.</li>
+              <li>This is a testnet game: GNOT here has no real monetary value.</li>
+            </ul>
+          </section>
         </main>
       )}
 
