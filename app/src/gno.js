@@ -187,6 +187,29 @@ export async function payoutFor(betType, stake) {
   return parseQInt(await qeval(`PayoutFor(${betType}, ${stake})`));
 }
 
+// Discover the connected player's bets directly from chain state by
+// scanning bet ids, so the bet list (and its Reveal button) never depends
+// solely on this browser having recorded the id at bet time. Stops after
+// three consecutive missing ids; hard cap keeps the scan bounded.
+export async function discoverMyBets(addr) {
+  const found = [];
+  let misses = 0;
+  for (let id = 1; id <= 500 && misses < 3; id += 1) {
+    try {
+      const bet = await getBet(id);
+      if (!bet || !bet.player) {
+        misses += 1;
+        continue;
+      }
+      misses = 0;
+      if (bet.player === addr) found.push(bet);
+    } catch (_) {
+      misses += 1;
+    }
+  }
+  return found;
+}
+
 // ---- Commitments (must match realm hash v2 exactly) ----
 
 export async function commitOf(secret) {

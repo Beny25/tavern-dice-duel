@@ -4,6 +4,7 @@ import {
   callRealm,
   commitOf,
   connectAdena,
+  discoverMyBets,
   getAccount,
   getBet,
   getDuel,
@@ -161,10 +162,14 @@ export default function App() {
         setMyDuels(detailed.reverse());
         const acct = await getAccount(address);
         if (acct) setBalance(acct.ugnot);
-        const bets = await Promise.all(
+        const stored = await Promise.all(
           myBetIds(address).map((id) => getBet(id).catch(() => null)),
         );
-        setMyBets(bets.filter(Boolean).reverse());
+        const discovered = await discoverMyBets(address).catch(() => []);
+        const byId = new Map();
+        [...stored.filter(Boolean), ...discovered].forEach((b) => byId.set(b.id, b));
+        byId.forEach((b) => saveMyBet(address, b.id));
+        setMyBets([...byId.values()].sort((a, b) => b.id - a.id));
       }
     } catch (e) {
       toast('error', `Chain read failed: ${e.message}`);
