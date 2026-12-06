@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   adenaAvailable,
   betCommitment,
+  betResult,
   callRealm,
   commitOf,
   connectAdena,
   discoverMyBets,
   duelCommitment,
+  duelResult,
   getAccount,
   getBet,
   getDuel,
@@ -25,6 +27,8 @@ import {
   saveMyBet,
   saveSecret,
   ugnotToGnot,
+  verifyBetResult,
+  verifyDuelResult,
 } from './gno.js';
 
 const STATUS_LABEL = ['Open', 'In reveal', 'Settled'];
@@ -61,9 +65,9 @@ const MOBILE_MSG =
   'Desktop required for gameplay. Tavern Dice Duel can be explored on mobile, but connecting an Adena wallet and playing require a desktop browser with the Adena extension.';
 
 // ---- Dice animation (visual only; never produces game numbers) ----
-// Rolling shows real pip faces spinning. Settled state shows a tavern token
-// plus the contract-reported result: House exposes only the roll sum (2-12),
-// PvP exposes only the winner — individual faces are never fabricated.
+// Rolling shows real pip faces spinning. Settled faces come only from the
+// realm's DuelResult/BetResult getters (v3) — the animation may spin
+// through faces as motion, but it only ever LANDS on contract faces.
 const PIP_MAP = {
   1: [4],
   2: [0, 8],
@@ -97,7 +101,28 @@ function Die({ delay }) {
   );
 }
 
-function DicePair({ state, sum, label }) {
+function StaticDie({ value, big }) {
+  return (
+    <span className={big ? 'static-die big' : 'static-die'} aria-label={`Die showing ${value}`}>
+      {Array.from({ length: 9 }, (_, i) => (
+        <span key={i} className={PIP_MAP[value].includes(i) ? 'pip on' : 'pip'} />
+      ))}
+    </span>
+  );
+}
+
+function DiceFaces({ dice, sum, big }) {
+  if (!dice) return null;
+  return (
+    <span className="dice-faces">
+      <StaticDie value={dice[0]} big={big} />
+      <StaticDie value={dice[1]} big={big} />
+      {sum != null && <span className="dice-sum">= {sum}</span>}
+    </span>
+  );
+}
+
+function DicePair({ state, sum, label, dice }) {
   if (state === 'rolling') {
     return (
       <div className="dice-pair" role="status" aria-label="Dice rolling">
@@ -109,9 +134,164 @@ function DicePair({ state, sum, label }) {
   }
   return (
     <div className={`dice-pair settled ${state}`} role="status">
-      <span className="dice-token" aria-hidden="true">⚄</span>
-      {sum != null && <span className="dice-sum">Rolled {sum}</span>}
+      {dice ? <DiceFaces dice={dice} sum={sum} /> : <span className="dice-token" aria-hidden="true">⚄</span>}
       {label && <span className="dice-caption">{label}</span>}
+    </div>
+  );
+}
+
+// ---- Result labels (v3 sub-status; a timeout is never a tie) ----
+function duelOutcome(result, duel, address) {
+  // Returns { kind: 'win'|'lose'|'neutral', label } from the viewer's seat.
+  if (!result) {
+    if (duel.winner) {
+      return duel.winner === address
+        ? { kind: 'win', label: 'Victory' }
+        : { kind: 'lose', label: 'Defeat' };
+    }
+    return { kind: 'neutral', label: 'Settled' };
+  }
+  const iAmC = duel.challenger === address;
+  switch (result.result) {
+    case 'settled':
+      return result.winner === address
+        ? { kind: 'win', label: 'Victory' }
+        : { kind: 'lose', label: 'Defeat' };
+    case 'tie':
+      return { kind: 'neutral', label: 'Tie — stakes refunded' };
+    case 'timeout-c':
+      return iAmC
+        ? { kind: 'win', label: 'Won by timeout — opponent never revealed' }
+        : { kind: 'lose', label: 'Lost by timeout — you never revealed' };
+    case 'timeout-o':
+      return iAmC
+        ? { kind: 'lose', label: 'Lost by timeout — you never revealed' }
+        : { kind: 'win', label: 'Won by timeout — opponent never revealed' };
+    case 'timeout-none':
+      return { kind: 'neutral', label: 'No reveals — stakes refunded' };
+    case 'cancelled':
+      return { kind: 'neutral', label: 'Cancelled/expired — refunded' };
+    default:
+      return { kind: 'neutral', label: 'Settled' };
+  }
+}
+
+function betOutcomeLabel(result) {
+  if (!result) return null;
+  switch (result.result) {
+    case 'win':
+      return { kind: 'win', label: `Won ${ugnotToGnot(result.payout)} GNOT` };
+    case 'lose':
+      return { kind: 'lose', label: 'No payout' };
+    case 'house-timeout-win':
+      return { kind: 'win', label: `House never revealed — won ${ugnotToGnot(result.payout)} GNOT` };
+    case 'refund':
+      return { kind: 'neutral', label: 'Stake refunded' };
+    case 'forfeit':
+      return { kind: 'lose', label: 'Forfeited — never revealed' };
+    default:
+      return null;
+  }
+}
+
+function usePrefersReducedMotion() {
+  const [reduced, setReduced] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(mq.matches);
+    mq.addEventListener?.('change', update);
+    return () => mq.removeEventListener?.('change', update);
+  }, []);
+  return reduced;
+}
+
+// ---- Result celebration overlay ----
+// Shown once per settled duel the player took part in. The dice spin as
+// motion, then land on the exact faces DuelResult returned — the outcome
+// text is decided by the realm's sub-status, never by the animation.
+function ResultCelebration({ duel, result, verified, address, onClose }) {
+  const reduced = usePrefersReducedMotion();
+  const [landed, setLanded] = useState(reduced);
+  useEffect(() => {
+    if (reduced) {
+      setLanded(true);
+      return undefined;
+    }
+    const t = setTimeout(() => setLanded(true), 1700);
+    return () => clearTimeout(t);
+  }, [reduced]);
+
+  const outcome = duelOutcome(result, duel, address);
+  const iAmC = duel.challenger === address;
+  const myDice = iAmC ? result?.diceC : result?.diceO;
+  const mySum = iAmC ? result?.sumC : result?.sumO;
+  const oppDice = iAmC ? result?.diceO : result?.diceC;
+  const oppSum = iAmC ? result?.sumO : result?.sumC;
+  const pot = duel.stake * 2;
+  const prize = pot - Math.floor(pot / 100);
+  const hasDice = !!(myDice && oppDice);
+
+  return (
+    <div className={`celebration-backdrop ${landed ? `landed ${outcome.kind}` : ''}`} role="dialog" aria-label="Duel result">
+      <div className={`celebration-card ${outcome.kind}`}>
+        {landed && outcome.kind === 'win' && <div className="celebration-glow" aria-hidden="true" />}
+        {landed && outcome.kind === 'lose' && (
+          <div className="celebration-dust" aria-hidden="true">
+            {Array.from({ length: 14 }, (_, i) => (
+              <span key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 5) * 0.35}s` }} />
+            ))}
+          </div>
+        )}
+        <div className="celebration-dice" aria-hidden="true">
+          {!landed ? (
+            <>
+              <Die delay="0s" />
+              <Die delay="0.14s" />
+            </>
+          ) : hasDice ? (
+            <>
+              <DiceFaces dice={myDice} sum={mySum} big />
+              <span className="celebration-vs">vs</span>
+              <DiceFaces dice={oppDice} sum={oppSum} big />
+            </>
+          ) : (
+            <span className="dice-token celebration-token">⚄</span>
+          )}
+        </div>
+        {landed && (
+          <>
+            {outcome.kind === 'win' && (
+              <>
+                <div className="celebration-trophy" aria-hidden="true">🏆</div>
+                <h2>CONGRATULATIONS — YOU WON!</h2>
+                <p className="celebration-sub">The tavern is yours tonight.</p>
+                <p className="celebration-prize">+{ugnotToGnot(prize)} GNOT</p>
+              </>
+            )}
+            {outcome.kind === 'lose' && (
+              <>
+                <h2>SORRY, NOT YOUR DAY</h2>
+                <p className="celebration-sub">Luck has another table tonight.</p>
+              </>
+            )}
+            {outcome.kind === 'neutral' && (
+              <>
+                <h2>{outcome.label}</h2>
+                <p className="celebration-sub">The tavern keeps the peace — stakes returned.</p>
+              </>
+            )}
+            <p className="celebration-detail">{outcome.label} · Duel #{duel.id}</p>
+            {verified && <p className="verified-badge">✓ Verified locally — dice recomputed from both secrets</p>}
+            <button className="btn gold celebration-back" onClick={onClose}>
+              BACK TO TAVERN
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -284,6 +464,10 @@ export default function App() {
     () => typeof window !== 'undefined' && !localStorage.getItem(INTRO_KEY),
   );
   const [heightAt, setHeightAt] = useState(0);
+  const [duelResults, setDuelResults] = useState({});
+  const [betResults, setBetResults] = useState({});
+  const [verified, setVerified] = useState({});
+  const [celebration, setCelebration] = useState(null);
   const isMobile = useIsMobile();
   const toastId = useRef(0);
 
@@ -306,12 +490,54 @@ export default function App() {
       setOpenDuels(open);
       setHouse(hs);
       setHistory(all.filter((d) => d.status === 2).slice(-20).reverse());
+      // Fetch v3 result details for settled duels (mine + history) and
+      // verify each locally: recompute dice from the revealed secrets
+      // and check them against the on-chain commitments.
+      const settledIds = all.filter((d) => d.status === 2).map((d) => d.id);
+      const results = {};
+      const verifs = {};
+      await Promise.all(
+        settledIds.map(async (id) => {
+          try {
+            const r = await duelResult(id);
+            results[id] = r;
+            verifs[`duel:${id}`] = await verifyDuelResult(r);
+          } catch (_) {
+            /* result unavailable — card falls back to winner label */
+          }
+        }),
+      );
+      if (Object.keys(results).length) {
+        setDuelResults((prev) => ({ ...prev, ...results }));
+        setVerified((prev) => ({ ...prev, ...verifs }));
+      }
       if (address) {
         const mine = all.filter(
           (d) => d.challenger === address || d.opponent === address,
         );
         const detailed = await Promise.all(mine.map((d) => getDuel(d.id).catch(() => d)));
         setMyDuels(detailed.reverse());
+        // Pending-secret reconciliation: if a pending secret's commitment
+        // matches one of my on-chain duels, adopt it into that duel's slot
+        // (covers a crash/refresh between broadcast and id capture).
+        const pending = loadPendingSecret('duel', address);
+        if (pending) {
+          try {
+            const mine2 = detailed.filter((d) => d.status !== 2);
+            const pendingCommit = await commitOf(pending);
+            for (const d of mine2) {
+              const side = d.challenger === address ? 0 : 1;
+              const stored = await duelCommitment(d.id, side).catch(() => '');
+              if (stored && stored === pendingCommit) {
+                saveSecret('duel', d.id, address, pending);
+                clearPendingSecret('duel', address);
+                break;
+              }
+            }
+          } catch (_) {
+            /* reconciliation is best-effort; Restore remains the fallback */
+          }
+        }
         const acct = await getAccount(address);
         if (acct) setBalance(acct.ugnot);
         const stored = await Promise.all(
@@ -321,7 +547,25 @@ export default function App() {
         const byId = new Map();
         [...stored.filter(Boolean), ...discovered].forEach((b) => byId.set(b.id, b));
         byId.forEach((b) => saveMyBet(address, b.id));
-        setMyBets([...byId.values()].sort((a, b) => b.id - a.id));
+        const bets = [...byId.values()].sort((a, b) => b.id - a.id);
+        setMyBets(bets);
+        const bResults = {};
+        const bVerifs = {};
+        await Promise.all(
+          bets.map(async (b) => {
+            try {
+              const r = await betResult(b.id);
+              bResults[b.id] = r;
+              bVerifs[`bet:${b.id}`] = await verifyBetResult(r);
+            } catch (_) {
+              /* pending bets have no result yet */
+            }
+          }),
+        );
+        if (Object.keys(bResults).length) {
+          setBetResults((prev) => ({ ...prev, ...bResults }));
+          setVerified((prev) => ({ ...prev, ...bVerifs }));
+        }
       }
     } catch (e) {
       toast('error', `Chain read failed: ${e.message}`);
@@ -401,7 +645,32 @@ export default function App() {
     }
   }
 
+  // Celebration trigger: the first time a settled duel of mine is seen
+  // with its result loaded, show the overlay once (persisted per address
+  // so refreshes and old duels do not replay it).
+  useEffect(() => {
+    if (!address || celebration) return;
+    const key = `tdd-celebrated:${address}`;
+    let seen = [];
+    try {
+      seen = JSON.parse(localStorage.getItem(key) || '[]');
+    } catch (_) {
+      seen = [];
+    }
+    const fresh = myDuels.find(
+      (d) => d.status === 2 && duelResults[d.id] && !seen.includes(d.id),
+    );
+    if (fresh) {
+      localStorage.setItem(key, JSON.stringify([...seen, fresh.id]));
+      setCelebration(fresh);
+    }
+  }, [address, myDuels, duelResults, celebration]);
+
   function withBackup(kind, proceed) {
+    // Never open a second backup flow while a tx is in flight or another
+    // backup modal is up: a second proceed would overwrite the pending
+    // secret of the first, unresolved transaction.
+    if (busy || backup) return;
     const secret = newSecret();
     setBackup({ kind, secret, proceed });
   }
@@ -494,6 +763,7 @@ export default function App() {
     const stake = gnotToUgnot(betStake);
     if (stake < 100) return toast('error', 'Minimum house stake is 100 ugnot.');
     withBackup('bet', async (secret) => {
+      savePendingSecret('bet', address, secret);
       const commitment = await commitOf(secret);
       const res = await runTx('Place house bet', () =>
         callRealm({
@@ -507,6 +777,7 @@ export default function App() {
         const id = parseReturnedInt(res.retText);
         if (id) {
           saveSecret('bet', id, address, secret);
+          clearPendingSecret('bet', address);
           saveMyBet(address, id);
           toast('ok', `Bet #${id} placed. Reveal after betting closes.`);
         }
@@ -516,7 +787,7 @@ export default function App() {
   }
 
   async function revealBet(bet) {
-    const secret = loadSecret('bet', bet.id, address);
+    const secret = loadSecret('bet', bet.id, address) || loadPendingSecret('bet', address);
     if (!secret) return toast('error', 'Secret not found in this browser. Use Restore.');
     // Same pre-reveal verification as PvP, against the bet commitment.
     try {
@@ -621,7 +892,7 @@ export default function App() {
                 Stake (GNOT)
                 <input value={stakeInput} onChange={(e) => setStakeInput(e.target.value)} inputMode="decimal" />
               </label>
-              <button className="btn gold" onClick={createDuel} disabled={busy || !address || isMobile}>
+              <button className="btn gold" onClick={createDuel} disabled={busy || !!backup || !address || isMobile}>
                 Open a duel
               </button>
               {!address && !isMobile && <span className="hint">Connect Adena to play.</span>}
@@ -672,7 +943,7 @@ export default function App() {
                       Cancel &amp; refund
                     </button>
                   ) : (
-                    <button className="btn gold" disabled={busy || !address || isMobile} onClick={() => joinDuel(d)}>
+                    <button className="btn gold" disabled={busy || !!backup || !address || isMobile} onClick={() => joinDuel(d)}>
                       Join for {ugnotToGnot(d.stake)} GNOT
                     </button>
                   )}
@@ -721,15 +992,29 @@ export default function App() {
                       {d.status === 2 && (
                         <div className="row">
                           <span>Result</span>
-                          <span>{d.winner ? (d.winner === address ? '🏆 You won' : 'Opponent won') : 'Tie — refunded'}</span>
+                          <span>{duelOutcome(duelResults[d.id], d, address).label}</span>
                         </div>
+                      )}
+                      {d.status === 2 && duelResults[d.id]?.diceC && (
+                        <div className="duel-dice-line">
+                          <span>{iAmC ? 'You' : 'Opponent'}</span>
+                          <DiceFaces dice={duelResults[d.id].diceC} sum={duelResults[d.id].sumC} />
+                          <span className="celebration-vs">vs</span>
+                          <span>{iAmC ? 'Opponent' : 'You'}</span>
+                          <DiceFaces dice={duelResults[d.id].diceO} sum={duelResults[d.id].sumO} />
+                        </div>
+                      )}
+                      {d.status === 2 && verified[`duel:${d.id}`] && (
+                        <p className="verified-badge">✓ Verified locally</p>
                       )}
                       {rolling[`duel:${d.id}`] ? (
                         <DicePair state="rolling" />
                       ) : d.status === 2 ? (
                         <DicePair
-                          state={d.winner ? (d.winner === address ? 'win' : 'lose') : 'tie'}
-                          label={d.winner ? (d.winner === address ? 'Victory' : 'Defeat') : 'Tie — stakes refunded'}
+                          state={duelOutcome(duelResults[d.id], d, address).kind}
+                          dice={iAmC ? duelResults[d.id]?.diceC : duelResults[d.id]?.diceO}
+                          sum={iAmC ? duelResults[d.id]?.sumC : duelResults[d.id]?.sumO}
+                          label={duelOutcome(duelResults[d.id], d, address).label}
                         />
                       ) : d.status === 1 && myRevealed ? (
                         <DicePair state="waiting" label="Waiting for opponent to reveal…" />
@@ -823,10 +1108,24 @@ export default function App() {
                     <div className="row"><span>Type</span><span>{BET_LABEL[b.betType]}</span></div>
                     <div className="row">
                       <span>Result</span>
-                      <span>{b.roll > 0 ? `rolled ${b.roll} · paid ${ugnotToGnot(b.payout)} GNOT` : b.payout > 0 ? `paid ${ugnotToGnot(b.payout)} GNOT` : 'pending'}</span>
+                      <span>{betOutcomeLabel(betResults[b.id])?.label || (b.roll > 0 ? `rolled ${b.roll} · paid ${ugnotToGnot(b.payout)} GNOT` : b.payout > 0 ? `paid ${ugnotToGnot(b.payout)} GNOT` : 'pending')}</span>
                     </div>
+                    {betResults[b.id]?.dice && (
+                      <div className="duel-dice-line">
+                        <span>Roll</span>
+                        <DiceFaces dice={betResults[b.id].dice} sum={betResults[b.id].sum} />
+                      </div>
+                    )}
+                    {verified[`bet:${b.id}`] && <p className="verified-badge">✓ Verified locally</p>}
                     {rolling[`bet:${b.id}`] ? (
                       <DicePair state="rolling" />
+                    ) : betResults[b.id]?.dice ? (
+                      <DicePair
+                        state={betOutcomeLabel(betResults[b.id])?.kind || 'neutral'}
+                        dice={betResults[b.id].dice}
+                        sum={betResults[b.id].sum}
+                        label={betOutcomeLabel(betResults[b.id])?.label}
+                      />
                     ) : b.roll > 0 ? (
                       <DicePair
                         state={b.payout > 0 ? 'win' : 'lose'}
@@ -834,7 +1133,7 @@ export default function App() {
                         label={b.payout > 0 ? `Won ${ugnotToGnot(b.payout)} GNOT` : 'No payout'}
                       />
                     ) : null}
-                    {b.roll === 0 && b.payout === 0 && (
+                    {(!betResults[b.id] || betResults[b.id].result === 'pending') && b.roll === 0 && b.payout === 0 && (
                       <>
                         <button className="btn gold" disabled={busy || isMobile} onClick={() => revealBet(b)}>Reveal my secret</button>
                         <button className="btn ghost small" onClick={() => restoreSecret('bet', b.id)}>Restore secret</button>
@@ -921,6 +1220,7 @@ export default function App() {
               <li>Desktop + the Adena wallet extension are required to play; mobile is read-only.</li>
               <li>Your secret is generated locally and stored only in your browser — back it up.</li>
               <li>Every duel, bet, and payout is public on-chain and verifiable on gnoweb.</li>
+              <li>After a duel settles, the app shows both dice pairs and recomputes them locally from the two revealed secrets — look for the “Verified locally” badge.</li>
               <li>This is a testnet game: GNOT here has no real monetary value.</li>
             </ul>
           </section>
@@ -942,6 +1242,20 @@ export default function App() {
                   <div className="row"><span>Challenger</span><code>{shortAddr(d.challenger)}</code></div>
                   <div className="row"><span>Opponent</span><code>{shortAddr(d.opponent)}</code></div>
                   <div className="row"><span>Pot</span><span>{ugnotToGnot(d.stake * 2)} GNOT</span></div>
+                  {duelResults[d.id] && (
+                    <div className="row">
+                      <span>Result</span>
+                      <span>{duelResults[d.id].result}</span>
+                    </div>
+                  )}
+                  {duelResults[d.id]?.diceC && (
+                    <div className="duel-dice-line">
+                      <DiceFaces dice={duelResults[d.id].diceC} sum={duelResults[d.id].sumC} />
+                      <span className="celebration-vs">vs</span>
+                      <DiceFaces dice={duelResults[d.id].diceO} sum={duelResults[d.id].sumO} />
+                    </div>
+                  )}
+                  {verified[`duel:${d.id}`] && <p className="verified-badge">✓ Verified locally</p>}
                 </article>
               ))}
             </div>
@@ -953,13 +1267,13 @@ export default function App() {
         <div>
           Tavern Dice Duel on Gno Onyx testnet · Realm{' '}
           <a
-            href="https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice2"
+            href="https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3"
             target="_blank"
             rel="noopener noreferrer"
           >
-            gno.land/r/g1x65…y3vk/taverndice2
+            gno.land/r/g1x65…y3vk/taverndice3
           </a>{' '}
-          · Deployed at block 1671072 · Testnet GNOT has no monetary value.
+          · Deployed at block 1672488 · Testnet GNOT has no monetary value.
         </div>
         <div className="footer-links">
           <a href="https://github.com/Beny25/tavern-dice-duel" target="_blank" rel="noopener noreferrer">
@@ -975,6 +1289,16 @@ export default function App() {
           </a>
         </div>
       </footer>
+
+      {celebration && (
+        <ResultCelebration
+          duel={celebration}
+          result={duelResults[celebration.id]}
+          verified={!!verified[`duel:${celebration.id}`]}
+          address={address}
+          onClose={() => setCelebration(null)}
+        />
+      )}
 
       {showIntro && (
         <IntroCarousel
@@ -1019,10 +1343,19 @@ export default function App() {
               </button>
               <button
                 className="btn gold"
+                disabled={busy}
                 onClick={async () => {
                   const { proceed, secret } = backup;
+                  // Mark busy BEFORE proceed saves the pending secret, so
+                  // no second Open/Join can start (and overwrite that
+                  // pending secret) while this tx is unresolved.
+                  setBusy(true);
                   setBackup(null);
-                  await proceed(secret);
+                  try {
+                    await proceed(secret);
+                  } finally {
+                    setBusy(false);
+                  }
                 }}
               >
                 Saved — continue

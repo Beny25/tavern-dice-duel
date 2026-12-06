@@ -3,7 +3,7 @@
 // vite proxy in dev). Writes go through the Adena extension.
 
 export const REALM_PATH =
-  'gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice2';
+  'gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3';
 export const CHAIN_ID = 'onyx-1';
 export const RPC_URL = 'https://rpc.onyx.testnets.gno.land:443';
 export const EXPLORER_TX = 'https://onyx.testnets.gno.land/transactions/details?txhash=';
@@ -204,6 +204,189 @@ export async function duelCommitment(id, side) {
 
 export async function betCommitment(id) {
   return parseString(await qeval(`BetCommitment(${id})`));
+}
+
+// ---- Result getters (v3) ----
+// The realm returns space-separated key/value tokens; dice and sums are
+// "-" unless a real roll happened (duel settled|tie; bet rolled).
+// Secrets are hex-encoded raw bytes, "-" for a side that never revealed.
+
+function kvGet(s) {
+  const f = s.split(' ');
+  return (k) => {
+    const i = f.indexOf(k);
+    return i >= 0 ? f[i + 1] : '';
+  };
+}
+
+function parseDicePair(v) {
+  const m = String(v).match(/^([1-6])\+([1-6])$/);
+  return m ? [parseInt(m[1], 10), parseInt(m[2], 10)] : null;
+}
+
+const dashOr = (v) => (v === '-' || v === '' ? null : v);
+
+export async function duelResult(id) {
+  const get = kvGet(parseString(await qeval(`DuelResult(${id})`)));
+  return {
+    id,
+    result: get('result'),
+    diceC: parseDicePair(get('dicec')),
+    sumC: dashOr(get('sumc')) == null ? null : parseInt(get('sumc'), 10),
+    diceO: parseDicePair(get('diceo')),
+    sumO: dashOr(get('sumo')) == null ? null : parseInt(get('sumo'), 10),
+    winner: dashOr(get('winner')) || '',
+    secretC: dashOr(get('secretc')),
+    secretO: dashOr(get('secreto')),
+    commitC: get('commitc'),
+    commitO: dashOr(get('commito')) || '',
+  };
+}
+
+export async function betResult(id) {
+  const get = kvGet(parseString(await qeval(`BetResult(${id})`)));
+  return {
+    id,
+    result: get('result'),
+    roundId: parseInt(get('round'), 10),
+    betType: parseInt(get('type'), 10),
+    stake: parseInt(get('stake'), 10),
+    dice: parseDicePair(get('dice')),
+    sum: dashOr(get('sum')) == null ? null : parseInt(get('sum'), 10),
+    payout: parseInt(get('payout'), 10),
+    secretH: dashOr(get('secreth')),
+    secretP: dashOr(get('secretp')),
+    commitH: get('commith'),
+    commitP: get('commitp'),
+  };
+}
+
+// ---- Local result verification (mirrors realm diceStream exactly) ----
+// Recomputes the dice from the revealed secrets and checks each secret
+// against its on-chain commitment. The UI may claim "verified locally"
+// only when BOTH the dice and the commitments match the realm getter.
+
+function hexToBytes(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function encFieldBytes(secretBytes) {
+  const buf = new Uint8Array(4 + secretBytes.length);
+  new DataView(buf.buffer).setUint32(0, secretBytes.length, false);
+  buf.set(secretBytes, 4);
+  return buf;
+}
+
+function concatBytes(parts) {
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const p of parts) {
+    out.set(p, off);
+    off += p.length;
+  }
+  return out;
+}
+
+async function diceStream(prefix) {
+  const dice = [];
+  let chunks = 0;
+  for (let counter = 0; dice.length < 2; counter += 1) {
+    const ctr = new Uint8Array(4);
+    new DataView(ctr.buffer).setUint32(0, counter, false);
+    const block = new Uint8Array(
+      await crypto.subtle.digest('SHA-256', concatBytes([prefix, ctr])),
+    );
+    for (let i = 0; i < 8 && dice.length < 2; i += 1) {
+      chunks += 1;
+      if (chunks > 128) return null;
+      const v = new DataView(block.buffer, block.byteOffset).getUint32(i * 4, false);
+      if (v >= 4294967292) continue;
+      dice.push((v % 6) + 1);
+    }
+  }
+  return dice;
+}
+
+async function commitOfBytes(secretBytes) {
+  const domain = new TextEncoder().encode('taverndice/commit/v2');
+  const hash = await crypto.subtle.digest(
+    'SHA-256',
+    concatBytes([domain, encFieldBytes(secretBytes)]),
+  );
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function rollDiceLocal(secretCBytes, secretOBytes, who) {
+  const enc = new TextEncoder();
+  const prefix = concatBytes([
+    enc.encode('taverndice/roll/v2'),
+    encFieldBytes(secretCBytes),
+    encFieldBytes(secretOBytes),
+    encFieldBytes(enc.encode(who)),
+  ]);
+  return diceStream(prefix);
+}
+
+async function houseRollDiceLocal(secretHBytes, secretPBytes, roundId, betId) {
+  const enc = new TextEncoder();
+  const u64 = (n) => {
+    const b = new Uint8Array(8);
+    new DataView(b.buffer).setBigUint64(0, BigInt(n), false);
+    return b;
+  };
+  const prefix = concatBytes([
+    enc.encode('taverndice/hroll/v2'),
+    encFieldBytes(secretHBytes),
+    encFieldBytes(secretPBytes),
+    u64(roundId),
+    u64(betId),
+  ]);
+  return diceStream(prefix);
+}
+
+const diceEq = (a, b) => !!a && !!b && a[0] === b[0] && a[1] === b[1];
+
+export async function verifyDuelResult(r) {
+  if (!r || !r.secretC || !r.secretO || !r.diceC || !r.diceO) return false;
+  try {
+    const cBytes = hexToBytes(r.secretC);
+    const oBytes = hexToBytes(r.secretO);
+    const [cCommit, oCommit, cDice, oDice] = await Promise.all([
+      commitOfBytes(cBytes),
+      commitOfBytes(oBytes),
+      rollDiceLocal(cBytes, oBytes, 'c'),
+      rollDiceLocal(cBytes, oBytes, 'o'),
+    ]);
+    return (
+      cCommit === r.commitC &&
+      oCommit === r.commitO &&
+      diceEq(cDice, r.diceC) &&
+      diceEq(oDice, r.diceO)
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function verifyBetResult(r) {
+  if (!r || !r.secretH || !r.secretP || !r.dice) return false;
+  try {
+    const hBytes = hexToBytes(r.secretH);
+    const pBytes = hexToBytes(r.secretP);
+    const [hCommit, pCommit, dice] = await Promise.all([
+      commitOfBytes(hBytes),
+      commitOfBytes(pBytes),
+      houseRollDiceLocal(hBytes, pBytes, r.roundId, r.id),
+    ]);
+    return hCommit === r.commitH && pCommit === r.commitP && diceEq(dice, r.dice);
+  } catch (_) {
+    return false;
+  }
 }
 
 // Discover the connected player's bets directly from chain state by

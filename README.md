@@ -13,13 +13,18 @@ the **Gnome Tavern Hackathon** (deadline 18 Dec 2026).
 
 - Web app: https://tavern-dice-duel.vercel.app
   (mirror: https://beny25.github.io/tavern-dice-duel)
-- Realm v2 on Onyx testnet (`onyx-1`), live since 6 Dec 2026 at
-  height 1671072:
-  `gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice2`
-  — [open on gnoweb](https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice2)
-- Bankroll: 10,000,000 ugnot (funded at height 1671091). The faucet
-  pays 100 GNOT per wallet, so a judge can sit down and play in a
-  minute.
+- Realm v3 on Onyx testnet (`onyx-1`), deployed at height 1672488:
+  `gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3`
+  — [open on gnoweb](https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3)
+- Bankroll: 10,000,000 ugnot (funded at migration and topped up
+  the same day; the realm page always shows the live figure). The
+  faucet pays 100 GNOT per wallet, so a judge can sit down and play
+  in a minute.
+- Lineage, briefly: v1 built the commit-reveal core, v2 added the
+  accept-window expiry refund and pre-reveal commitment getters, and
+  v3 makes every settled result verifiable in one call (see
+  `DuelResult` / `BetResult` below). v1 and v2 stay deployed as
+  history; the web app plays on v3.
 
 ## Quick start for judges
 
@@ -30,8 +35,12 @@ the **Gnome Tavern Hackathon** (deadline 18 Dec 2026).
    your secret after betting closes.
 4. **Verify:** every stake, reveal, and payout is on-chain; the realm
    page (`Render`) shows open duels, the fee jar, bankroll, and
-   statistics. Run the tests yourself: `cd taverndice-v2 && gno test -v .`
-   — 70/70 pass.
+   statistics. After a duel or bet settles, the app shows the real
+   dice and a "Verified locally" badge when your browser has
+   recomputed them from both revealed secrets — and anyone can check
+   the same result with one `DuelResult` / `BetResult` query (see
+   "Verify a result yourself" below). Run the tests yourself:
+   `cd taverndice-v3 && gno test -v .` — 85/85 pass.
 
 Good games need luck. Fair games need rules. Here are ours.
 
@@ -59,7 +68,12 @@ first, and only later show the ticket itself.
    sum (2–12) drawn from both secrets (see the fairness sketch
    below). The second reveal settles: higher sum wins the pot minus
    a 1% tavern fee (kept in a visible on-chain fee jar — even the
-   tavern's cut is public); ties refund both stakes.
+   tavern's cut is public); ties refund both stakes. The settled
+   result — both dice pairs, sums, winner, and an explicit
+   sub-status (`settled`, `tie`, `timeout-c`, `timeout-o`,
+   `timeout-none`, `cancelled`) — is then readable in one
+   `DuelResult(id)` call, so a timeout refund is never mistaken for
+   a tie and nobody has to take the winner announcement on faith.
 4. `ClaimTimeout(id)` after the reveal deadline: the revealer wins
    the pot; if neither revealed, both stakes refund. `CancelOpenDuel(id)`
    lets a challenger withdraw an unmatched duel, and if the accept
@@ -98,7 +112,10 @@ commit-reveal core:
 3. After betting closes, both sides reveal (`PlayerReveal`,
    `HouseReveal`). The roll is drawn from both secrets plus the
    round and bet ids (same derivation as PvP, house domain). Winners
-   are paid immediately.
+   are paid immediately. Each resolved bet then answers
+   `BetResult(betID)` with its sub-status (`win`, `lose`,
+   `house-timeout-win`, `refund`, `forfeit`), the dice pair, and the
+   payout — the house table keeps the same receipts as the arena.
 4. Anti-abort rules: if the house never reveals, `ClaimHouseTimeout`
    pays every revealed bet its **full win payout** automatically —
    the house cannot dodge a losing round by staying silent.
@@ -153,6 +170,19 @@ in plain language:
 - **Escrow is real.** Stakes move with the calls and are held at the
   realm address; the realm banker pays out on settlement. Coin
   conservation is asserted to the ugnot in tests.
+- **Results are checkable, not just announced.** `DuelResult(id)`
+  and `BetResult(betID)` return the sub-status, the dice per side,
+  the winner or payout, both commitments, and — only after the game
+  is fully resolved and that side actually revealed on-chain — the
+  revealed secrets (hex-encoded). A secret is never exposed while
+  its game is live. With that one line, anyone can recompute
+  `CommitOf(secret)` against the commitments and redraw the dice
+  from the documented stream: the web app does exactly this in your
+  browser and shows a "Verified locally" badge only when both the
+  commitments and the dice match. Where no roll ever happened
+  (timeouts, cancels, house defaults), the dice fields honestly
+  read `-` — the tavern does not invent dice for a game that was
+  decided by a clock.
 
 ## How to play (gnokey)
 
@@ -161,7 +191,7 @@ Prefer the command line? The tavern serves there too:
 ```sh
 REMOTE=https://rpc.onyx.testnets.gno.land:443
 CHAINID=onyx-1
-REALM=gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice2
+REALM=gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3
 
 # A note before you copy-paste: every secret below is an ILLUSTRATIVE
 # example, printed here for everyone to read — which makes it a
@@ -266,6 +296,28 @@ gnokey maketx call -pkgpath $REALM -func HouseReveal -args $ROUND_ID -args "$SEC
 gnokey maketx call -pkgpath $REALM -func SettleHouseRound -args $ROUND_ID \
   -gas-fee 1000000ugnot -gas-wanted 5000000 \
   -broadcast -chainid $CHAINID -remote $REMOTE yourkey-p
+
+# --- Verify a result yourself (v3) ---
+# One query returns the whole settled story: sub-status, dice,
+# winner, both commitments, and the revealed secrets (hex of the
+# raw secret bytes; "-" while a game is live or a side never
+# revealed — a live secret is never handed out).
+gnokey query vm/qeval -data "$REALM.DuelResult($DUEL_ID)" -remote $REMOTE
+gnokey query vm/qeval -data "$REALM.BetResult($BET_ID)" -remote $REMOTE
+
+# Check a revealed secret against its commitment: copy secretc from
+# the DuelResult line, decode the hex back to the secret string,
+# then ask the realm for its commitment — the answer must equal
+# commitc from the same line. (Web-app secrets are plain hex
+# strings, so they decode cleanly; repeat with secreto/commito,
+# or secreth/commith and secretp/commitp for a house bet.)
+SECRET_C_HEX="paste-secretc-from-DuelResult"
+SECRET_C_DECODED=$(python3 -c 'import sys; print(bytes.fromhex(sys.argv[1]).decode())' "$SECRET_C_HEX")
+gnokey query vm/qeval -data "$REALM.CommitOf(\"$SECRET_C_DECODED\")" -remote $REMOTE
+# CommitOf output == commitc  ->  the secret is the committed one.
+# The dice then follow from both secrets via the stream described
+# in "Why it's fair" — the web app redraws them locally and shows
+# its "Verified locally" badge only when they match DuelResult.
 ```
 
 The realm page (`Render`) shows open duels (with their accept
@@ -279,8 +331,18 @@ the way good games greet you), open duels show an animated
 countdown and a one-tap refund once expired, and every reveal is
 checked against the on-chain commitment (`DuelCommitment` /
 `BetCommitment`) before broadcasting, so a mistyped secret is caught
-locally instead of bricking the reveal. It is also playable directly
-from gnoweb + Adena.
+locally instead of bricking the reveal. When a duel settles, the app
+reads `DuelResult` and shows the real dice faces and sums for both
+sides under their correct sub-status label (a timeout is labelled a
+timeout, never a tie), then celebrates the moment properly: the
+dice spin, land on the exact faces the realm returned — the
+animation only ever lands on contract dice, never on invented
+numbers — and the room dims for "CONGRATULATIONS — YOU WON!" with
+golden light, or settles into a dusty "SORRY, NOT YOUR DAY" with a
+BACK TO TAVERN button. Your browser also recomputes the dice and
+commitments from both revealed secrets and stamps the result
+"Verified locally" only when everything matches. It is also playable
+directly from gnoweb + Adena.
 
 ## Functions
 
@@ -302,6 +364,7 @@ from gnoweb + Adena.
 | `ClaimHouseTimeout(roundID)` | anyone | Auto-win/refund if house never reveals |
 | `CommitOf(secret)`, `PayoutFor(betType, stake)` | views | Client helpers |
 | `DuelCommitment(id, side)`, `BetCommitment(betID)`, `HouseCommitment(roundID)` | views | Stored commitments for pre-reveal secret verification |
+| `DuelResult(id)`, `BetResult(betID)` | views | Settled-result lines: sub-status, dice per side, winner/payout, post-settlement hex secrets + commitments for one-call verification |
 | `FeeJar()`, `Bankroll()`, `ReservedLiability()`, `ActiveRound()`, `GetDuel(id)`, `GetRound(id)`, `GetBet(id)`, `Owner()` | views | State queries |
 
 Owner powers are deliberately narrow and live entirely on the house
@@ -309,7 +372,9 @@ side: fund the bankroll (`FundBankroll`), withdraw **unreserved**
 bankroll only (`WithdrawBankroll` panics if the amount would
 underfund open bets), open house rounds (`HouseCommit`), and reveal
 the house secret (`HouseReveal`). That is the whole list — exactly
-four owner-gated functions. The owner cannot touch PvP pots or the
+four owner-gated functions. Realm v3 adds only read-only result
+getters to this picture; the owner list did not grow by a single
+key. The owner cannot touch PvP pots or the
 fee jar (no withdrawal exists for it), cannot withdraw funds
 backing open bets, cannot bet against the house, and cannot abort
 a losing round (house non-reveal auto-pays revealed bets in full). `InitOwner`
@@ -320,9 +385,10 @@ the tavern; the rules keep the keeper.
 
 ## Tests
 
-`gno test -v .` in `taverndice-v2/` — **70/70 PASS** (48 unit tests +
-22 filetests, z0–z21), `gno fmt` clean. Realm v1's suite remains
-57/57 (40 + 17) in the repo root:
+`gno test -v .` in `taverndice-v3/` — **85/85 PASS** (57 unit tests +
+28 filetests, z0–z27), `gno fmt` clean. Realm v2's suite remains
+70/70 (48 + 22) in `taverndice-v2/`, and v1's 57/57 (40 + 17) in
+the repo root:
 
 - PvP: settlement with exact coin conservation, commitment-mismatch
   gate, wrong-stake abort, timeout both directions, cancel refund +
@@ -357,31 +423,52 @@ the tavern; the rules keep the keeper.
   both modes; unknown side/bet panics in filetests z20–z21); expiry
   paths checked against the six-ledger invariant and scenario
   closure.
+- Realm v3 additions: result getters verified end to end —
+  `DuelResult` dice recomputed with the same derivation `settle`
+  used (`TestRollDiceMatchesRoll`), settled and tie lines carry
+  dice that round-trip through `CommitOf` against the stored
+  commitments, and the full sub-status matrix (settled / tie /
+  timeout-c / timeout-o / timeout-none / cancelled / pending) is
+  asserted case by case; `BetResult` covers win, lose,
+  house-timeout-win, refund, and forfeit, with `-` dice wherever no
+  roll happened. The secret-exposure invariant is tested directly:
+  no secret appears before its game resolves and its side revealed
+  (a lone revealed secret is never echoed while the game is live),
+  both getters are proven read-only against ledger snapshots, and
+  unknown ids panic like the other getters (filetests z22–z27).
 
 Run locally with the Gno toolchain:
 
 ```sh
-cd taverndice-v2 && gno test -v .
+cd taverndice-v3 && gno test -v .
 gno fmt -w .
 ```
 
 ## Deployment
 
-Status: **realm v2 live on Onyx testnet** since 6 Dec 2026 (deploy
-height 1671072). Realm:
-`gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice2` —
-[open on gnoweb](https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice2).
-Its bankroll was funded with 10,000,000 ugnot (height 1671091).
-Realm v1 (`…/taverndice`, deploy height 1646278, 5 Dec 2026) remains
-deployed as history with its bankroll untouched; the web app now
-points at v2. Frontend: https://tavern-dice-duel.vercel.app (mirror:
+Status: **realm v3 live on Onyx testnet** (deploy height 1672488).
+Realm:
+`gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3` —
+[open on gnoweb](https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3).
+Its bankroll stands at 10,000,000 ugnot (funded at migration and
+topped up the same day), and the realm page shows the live figure
+either way. One honest deployment note: Onyx currently runs
+an inert submission mode for `addpkg` — a deployment transaction
+parks until the chain operator enables it, so a deploy height marks
+when the parked submission was activated, not merely when it was
+sent. Realm v2 (`…/taverndice2`, deploy height 1671072, bankroll
+10,000,000 ugnot at height 1671091) and realm v1 (`…/taverndice`,
+deploy height 1646278, 5 Dec 2026) remain deployed as lineage
+history with their bankrolls untouched; the web app now points at
+v3. Frontend: https://tavern-dice-duel.vercel.app (mirror:
 https://beny25.github.io/tavern-dice-duel).
 
 Live proof so far (all verifiable on gnoweb — we would rather show
 you receipts than adjectives):
 
-- Bankrolls funded with 10 GNOT testnet each (v1 and v2); faucet
-  pays 100 GNOT/wallet.
+- Bankrolls funded with 10 GNOT testnet each on v1, v2, and v3
+  (v3 funded at migration and topped up to 10,000,000 ugnot the
+  same day); faucet pays 100 GNOT/wallet.
 - Duel #1 on v1 (6 Dec): two-wallet PvP duel settled on-chain — VM
   reveal at block 1654878, winner took the 198,000 ugnot pot.
 - Duel #2 on v1: a secret/commitment mismatch blocked both reveals;
@@ -393,6 +480,11 @@ you receipts than adjectives):
 - Realm v2 launch check (6 Dec): Duel #1 opened on v2, its
   `acceptdeadline` confirmed at open+90 in `ListDuels`, then
   cancelled with the stake refunded and the duel settled clean.
+- Realm v2 duels #3 and #4 (7 Dec): two-wallet duels settled by
+  reveals in both directions — Duel #3 to the challenger (settled
+  at height 1672281), Duel #4 to the opponent (height 1672358).
+  v2 has no result getter, so their dice are not displayed here;
+  v3 exists precisely so no future result needs that asterisk.
 - House rounds 1–4 on v1: keeper revealed on time in rounds 2–4; a
   clean bet-and-settle house round is still the next demo milestone
   — stated plainly because it is not done yet.
@@ -404,12 +496,17 @@ Next: demo video and DoraHacks submission (target 16–17 Dec).
 - **Technical (40)** — commit-reveal fairness in two modes on one
   core; real escrow accounting with reserved-liability bankroll
   safety; complete timeout/default/abort matrix including
-  accept-window expiry; 70 tests including coin-conservation
-  assertions to the ugnot.
+  accept-window expiry; settled results verifiable in one
+  `DuelResult` / `BetResult` call and recomputed locally by the
+  browser; 85 tests including coin-conservation assertions to the
+  ugnot.
 - **Appeal (20)** — PvP duels for head-to-head play; house table is
   playable solo in one bet + one reveal, so judges can try it
   immediately; live stats on the realm page; an intro carousel that
-  teaches the game before asking for a stake.
+  teaches the game before asking for a stake; and a win/lose
+  celebration moment — golden light and "CONGRATULATIONS — YOU
+  WON!" or a dusty "SORRY, NOT YOUR DAY" — with the dice landing
+  only on faces the realm actually rolled.
 - **Creativity (20)** — standing-commitment house rounds with
   auto-win-on-default (the house literally cannot dodge a loss), a
   visible tavern fee jar, a transparent published house edge, and a
@@ -421,17 +518,23 @@ Next: demo video and DoraHacks submission (target 16–17 Dec).
 ## Layout
 
 ```
-taverndice-v2/        realm v2 (live): accept window + expiry refund +
-                      commitment getters on the v1 core
-  taverndice2.gno       realm: PvP duel + house table + Render
-  taverndice2_test.gno  unit tests (both modes)
-  filetests/            abort-path filetests (z0–z21)
+taverndice-v3/        realm v3 (live): verifiable settled results
+                      (DuelResult/BetResult) on the v2 core
+  taverndice3.gno       realm: PvP duel + house table + Render
+  taverndice3_test.gno  unit tests (both modes + result getters)
+  filetests/            abort-path filetests (z0–z27)
+  gnomod.toml           module gno.land/r/<deployer>/taverndice3
+taverndice-v2/        realm v2 (history, still deployed): accept
+                      window + expiry refund + commitment getters
+  taverndice2.gno       realm v2 source
+  taverndice2_test.gno  v2 unit tests
+  filetests/            v2 abort-path filetests (z0–z21)
   gnomod.toml           module gno.land/r/<deployer>/taverndice2
 taverndice.gno        realm v1 (history, still deployed)
 taverndice_test.gno   v1 unit tests
 filetests/            v1 abort-path filetests (z0–z16)
 gnomod.toml           v1 module declaration
-app/                  React frontend (Adena) for realm v2
+app/                  React frontend (Adena) for realm v3
 ```
 
 ## License

@@ -114,6 +114,95 @@ body {
   .dice.rolling { animation: none; }
   .dice-pair.settled.win .dice-token { animation: none; }
 }
+
+/* ---- Real dice faces + result verification (v3) ---- */
+.static-die {
+  display: inline-grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+  width: 34px; height: 34px; padding: 4px; border-radius: 7px; flex: none;
+  background: linear-gradient(145deg, #f7efdb, #e6d9b8);
+  border: 1px solid var(--gold-dim);
+  box-shadow: 0 2px 6px rgba(0,0,0,.45);
+}
+.static-die.big { width: 56px; height: 56px; padding: 7px; border-radius: 10px; }
+.static-die .pip { width: 6px; height: 6px; }
+.static-die.big .pip { width: 9px; height: 9px; }
+.dice-faces { display: inline-flex; align-items: center; gap: 6px; }
+.duel-dice-line {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 8px; color: var(--muted); font-size: 13px;
+}
+.verified-badge {
+  margin: 6px 0 0; color: var(--ok); font-size: 12px; font-style: italic;
+}
+.dice-pair.settled.win .static-die { box-shadow: 0 0 14px rgba(212,175,55,.55); }
+.dice-pair.settled.lose .static-die { filter: grayscale(.6); opacity: .8; }
+.dice-pair.settled.neutral .dice-caption { color: var(--muted); }
+
+/* ---- Result celebration overlay ---- */
+.celebration-backdrop {
+  position: fixed; inset: 0; z-index: 60; display: flex;
+  align-items: center; justify-content: center; padding: 20px;
+  background: rgba(4, 3, 1, .78); backdrop-filter: blur(2px);
+  animation: celebration-dim .5s ease both;
+}
+@keyframes celebration-dim { from { opacity: 0; } to { opacity: 1; } }
+.celebration-card {
+  position: relative; overflow: hidden; text-align: center;
+  max-width: 520px; width: 100%; padding: 36px 30px 30px;
+  border-radius: 20px; border: 1px solid var(--gold-dim);
+  background: linear-gradient(180deg, #241a0e, #140f08);
+  box-shadow: 0 24px 60px rgba(0,0,0,.7);
+}
+.celebration-card.win { border-color: var(--gold); }
+.celebration-card.lose { filter: saturate(.75); }
+.celebration-glow {
+  position: absolute; inset: -40%; pointer-events: none;
+  background: radial-gradient(circle at 50% 30%, rgba(212,175,55,.38), transparent 55%);
+  animation: celebration-glow 2.2s ease-in-out infinite;
+}
+@keyframes celebration-glow {
+  0%, 100% { opacity: .55; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+.celebration-dust { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.celebration-dust span {
+  position: absolute; bottom: -8px; width: 5px; height: 5px; border-radius: 50%;
+  background: rgba(184, 168, 136, .5); filter: blur(1px);
+  animation: celebration-dust 3.4s ease-in infinite;
+}
+@keyframes celebration-dust {
+  0% { transform: translateY(0); opacity: 0; }
+  25% { opacity: .8; }
+  100% { transform: translateY(-190px); opacity: 0; }
+}
+.celebration-dice {
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+  min-height: 72px; margin-bottom: 10px;
+}
+.celebration-vs { color: var(--muted); font-style: italic; }
+.celebration-token { width: 64px; height: 64px; font-size: 40px; }
+.celebration-trophy { font-size: 44px; margin: 4px 0 2px; animation: celebration-pop .6s ease both; }
+@keyframes celebration-pop {
+  from { transform: scale(.4); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.celebration-card h2 {
+  margin: 6px 0 4px; font-size: 26px; letter-spacing: .05em; color: var(--gold-2);
+  animation: celebration-rise .7s ease both;
+}
+.celebration-card.lose h2 { color: var(--muted); }
+@keyframes celebration-rise {
+  from { transform: translateY(10px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.celebration-sub { margin: 0; color: var(--muted); font-style: italic; }
+.celebration-prize { margin: 12px 0 0; font-size: 30px; font-weight: bold; color: var(--gold-2); }
+.celebration-detail { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+.celebration-back { margin-top: 20px; letter-spacing: .08em; }
+@media (prefers-reduced-motion: reduce) {
+  .celebration-backdrop, .celebration-glow, .celebration-dust span,
+  .celebration-trophy, .celebration-card h2 { animation: none; }
+}
 .net-badge {
   font-size: 12px; color: var(--gold-2); border: 1px solid var(--gold-dim);
   padding: 4px 10px; border-radius: 999px; background: rgba(212,175,55,.08);
