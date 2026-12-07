@@ -1,11 +1,13 @@
 // ---- Tavern sounds (cosmetic only; never produces game numbers) ----
 // All sounds are synthesized with the Web Audio API — no audio files.
-// Dice rattle = short band-passed noise bursts (dice clacking on wood).
-// It plays ONLY while waiting for a result (opponent/house reveal
-// pending) and stops the moment the result lands — never in the result
-// card itself. Win/lose jingles = tiny oscillator phrases, once, when
-// the result lands. Everything is best-effort: any failure (no
-// AudioContext, autoplay policy) fails silently.
+// Recipes picked by Beny on the listen board, 8 Dec 2026:
+//   dice = C "Meja" (heavy slow thocks), lose = E "Trombon sedih"
+//   ("ded dod"), win = G "Koin tavern".
+// The rattle plays ONLY while waiting for a result (opponent/house
+// reveal pending) and stops the moment the result lands — never in the
+// result card itself. Win/lose jingles = tiny oscillator phrases,
+// once, when the result lands. Everything is best-effort: any failure
+// (no AudioContext, autoplay policy) fails silently.
 
 const SOUND_KEY = 'tdd-sound';
 
@@ -35,11 +37,11 @@ export function setSoundEnabled(on) {
   }
 }
 
-// One dice clack: a very short woody "tok" — a filtered noise click
-// plus a low knock. Real dice clicks are 15-30 ms. The old version used
-// 70 ms bursts at 1.8-4 kHz, which rang like a wasp hitting roof tiles
-// ("tawon terbang nabrak genteng") — long + high + regular reads as a
-// buzz. Keep it short, low, and irregular.
+// Dice sound — Beny's pick "C / Meja" (listen board, 8 Dec 2026):
+// heavy, slow thocks, dice rolling on a wooden table. The earlier
+// A/Kayu version rang like a wasp ("tawon terbang nabrak genteng") —
+// long + high + regular reads as a buzz. C is low, slow, irregular.
+const DICE_CFG = { f0: 500, f1: 1200, d0: 0.03, d1: 0.05, q: 0.7, kf: 200, kv: 0.8 };
 let noiseBuf = null;
 
 function sharedNoise(ac) {
@@ -51,14 +53,15 @@ function sharedNoise(ac) {
   return noiseBuf;
 }
 
-function clack(ac, when, vol) {
-  const dur = 0.02 + Math.random() * 0.012; // 20-32 ms
+// One dice thock: a filtered noise click plus a low wooden knock.
+function clack(ac, when, vol, cfg = DICE_CFG) {
+  const dur = cfg.d0 + Math.random() * (cfg.d1 - cfg.d0);
   const src = ac.createBufferSource();
   src.buffer = sharedNoise(ac);
   const filter = ac.createBiquadFilter();
   filter.type = 'bandpass';
-  filter.frequency.value = 900 + Math.random() * 1100; // woody 0.9-2 kHz
-  filter.Q.value = 0.8;
+  filter.frequency.value = cfg.f0 + Math.random() * (cfg.f1 - cfg.f0);
+  filter.Q.value = cfg.q;
   const gain = ac.createGain();
   gain.gain.setValueAtTime(vol, when);
   gain.gain.exponentialRampToValueAtTime(0.001, when + dur);
@@ -68,29 +71,29 @@ function clack(ac, when, vol) {
   // Woody knock underneath: short low sine, fast decay.
   const knock = ac.createOscillator();
   knock.type = 'sine';
-  knock.frequency.value = 420 + Math.random() * 380;
+  knock.frequency.value = cfg.kf + Math.random() * 150;
   const kgain = ac.createGain();
-  kgain.gain.setValueAtTime(vol * 0.55, when);
-  kgain.gain.exponentialRampToValueAtTime(0.001, when + 0.035);
+  kgain.gain.setValueAtTime(vol * cfg.kv, when);
+  kgain.gain.exponentialRampToValueAtTime(0.001, when + 0.04);
   knock.connect(kgain).connect(ac.destination);
   knock.start(when);
-  knock.stop(when + 0.05);
+  knock.stop(when + 0.06);
 }
 
-// One rattle burst: dice tumbling in irregular clusters — 2-4 quick
-// clacks, then a random pause. Never a steady pulse train: a steady
-// train is exactly what the ear reads as a buzzing insect.
+// One rattle burst: slow heavy clusters — 2-3 thocks, then a long
+// pause. Never a steady pulse train: a steady train is exactly what
+// the ear reads as a buzzing insect.
 function rattle(ac, seconds, vol) {
   const t0 = ac.currentTime + 0.02;
   const end = t0 + seconds;
   let t = t0;
   while (t < end) {
-    const cluster = 2 + Math.floor(Math.random() * 3); // 2-4 clacks
+    const cluster = 2 + Math.floor(Math.random() * 2); // 2-3 thocks
     for (let i = 0; i < cluster && t < end; i++) {
       clack(ac, t, vol * (0.5 + Math.random() * 0.7));
-      t += 0.025 + Math.random() * 0.035; // 25-60 ms apart
+      t += 0.06 + Math.random() * 0.06; // 60-120 ms apart
     }
-    t += 0.12 + Math.random() * 0.23; // 120-350 ms pause between clusters
+    t += 0.25 + Math.random() * 0.25; // 250-500 ms pause between clusters
   }
 }
 
@@ -131,10 +134,11 @@ export function stopWaitingRattle() {
   waitingTimer = null;
 }
 
-function tone(ac, when, freq, dur, vol, type = 'triangle') {
+function tone(ac, when, freq, dur, vol, type = 'triangle', slideTo = null) {
   const osc = ac.createOscillator();
   osc.type = type;
-  osc.frequency.value = freq;
+  osc.frequency.setValueAtTime(freq, when);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, when + dur);
   const gain = ac.createGain();
   gain.gain.setValueAtTime(0.0001, when);
   gain.gain.exponentialRampToValueAtTime(vol, when + 0.02);
@@ -218,10 +222,12 @@ export function playWin() {
     if (!ac) return;
     if (ac.state === 'suspended') void ac.resume();
     const t0 = ac.currentTime + 0.02;
-    // Little tavern fanfare: C5 – E5 – G5 – C6.
-    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) =>
-      tone(ac, t0 + i * 0.11, f, 0.35, 0.18),
+    // Beny's pick (8 Dec 2026): "Koin tavern" — higher fanfare plus a
+    // coin ping at the end: C5 - E5 - G5 - C6 - E6, then a high sine.
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
+      tone(ac, t0 + i * 0.09, f, 0.3, 0.16),
     );
+    tone(ac, t0 + 0.5, 2093, 0.5, 0.1, 'sine');
   } catch {
     // cosmetic only
   }
@@ -234,18 +240,11 @@ export function playLose() {
     if (!ac) return;
     if (ac.state === 'suspended') void ac.resume();
     const t0 = ac.currentTime + 0.02;
-    // Soft low thud, falling pitch.
-    const osc = ac.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(220, t0);
-    osc.frequency.exponentialRampToValueAtTime(110, t0 + 0.3);
-    const gain = ac.createGain();
-    gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.exponentialRampToValueAtTime(0.2, t0 + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.35);
-    osc.connect(gain).connect(ac.destination);
-    osc.start(t0);
-    osc.stop(t0 + 0.4);
+    // Beny's pick (8 Dec 2026): "ded dod" as a sad trombone — four
+    // notes sliding down: Bb3 - A3 - Ab3 - G3.
+    [233.08, 220, 207.65, 196].forEach((f, i) =>
+      tone(ac, t0 + i * 0.3, f, 0.32, 0.2, 'triangle', f * 0.92),
+    );
   } catch {
     // cosmetic only
   }
