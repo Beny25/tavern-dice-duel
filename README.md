@@ -17,6 +17,9 @@ the **Gnome Tavern Hackathon** (deadline 18 Dec 2026).
 
 - Web app: https://tavern-dice-duel.vercel.app
   (mirror: https://beny25.github.io/tavern-dice-duel)
+- Demo video (69s, real on-chain duels + house win with tx-hash proof):
+  https://youtu.be/rahBHf0Tqcc
+- Builder on X: [@alidepok1](https://x.com/alidepok1)
 - Realm v3 on Onyx testnet (`onyx-1`), deployed at height 1672488:
   `gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3`
   — [open on gnoweb](https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3)
