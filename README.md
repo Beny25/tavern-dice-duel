@@ -492,11 +492,13 @@ you receipts than adjectives):
   at height 1672281), Duel #4 to the opponent (height 1672358).
   v2 has no result getter, so their dice are not displayed here;
   v3 exists precisely so no future result needs that asterisk.
-- House rounds 1–4 on v1: keeper revealed on time in rounds 2–4; a
-  clean bet-and-settle house round is still the next demo milestone
-  — stated plainly because it is not done yet.
+- House rounds 1–4 on v1: keeper revealed on time in rounds 2–4.
+  On v3, round 13 proved the house-timeout protection live (keeper
+  missed its reveal; the revealed bet was paid its full 230,000
+  ugnot win), and round 14 settled cleanly by dice (Low 1+5=6,
+  230,000 ugnot win).
 
-Next: demo video and DoraHacks submission (target 16–17 Dec).
+Submitted to DoraHacks 7 Dec 2026 (status: Under Review).
 
 ## Judging criteria mapping
 
