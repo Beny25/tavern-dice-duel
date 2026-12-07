@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isSoundEnabled, playIntroJingle, playLose, playWin, setSoundEnabled, startWaitingRattle, stopIntroJingle, stopWaitingRattle } from './sound.js';
 import {
   adenaAvailable,
   betCommitment,
@@ -265,11 +266,20 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
       setLanded(true);
       return undefined;
     }
+    // Faces spin as motion, then land on the contract faces. No dice
+    // sound here by design — the rattle plays while waiting for the
+    // result and stops the moment it lands (see WaitingRattle).
     const t = setTimeout(() => setLanded(true), 1700);
     return () => clearTimeout(t);
   }, [reduced]);
 
   const outcome = duelOutcome(result, duel, address);
+  // Win/lose jingle once the dice land (sound only; outcome is from the realm).
+  useEffect(() => {
+    if (!landed) return;
+    if (outcome.kind === 'win') playWin();
+    else if (outcome.kind === 'lose') playLose();
+  }, [landed, outcome.kind]);
   const iAmC = duel.challenger === address;
   const myDice = iAmC ? result?.diceC : result?.diceO;
   const mySum = iAmC ? result?.sumC : result?.sumO;
@@ -412,6 +422,19 @@ function SearchingState({ acceptDeadline, height, heightAt }) {
   );
 }
 
+// Dice rattle while a result is pending: mounts with a "waiting for the
+// other side to reveal" state and unmounts the moment the result lands,
+// which stops the sound. Renders nothing. (Searching for an opponent
+// and waiting for your own reveal stay silent — no result is pending
+// from the other side yet.)
+function WaitingRattle() {
+  useEffect(() => {
+    startWaitingRattle();
+    return () => stopWaitingRattle();
+  }, []);
+  return null;
+}
+
 // ---- Intro carousel (first visit) ----
 // Four quick steps ending in PLAY, like a premium game tutorial. Shown
 // once (localStorage flag), skippable, reopenable from the header "?".
@@ -519,11 +542,27 @@ export default function App() {
   const [showIntro, setShowIntro] = useState(
     () => typeof window !== 'undefined' && !localStorage.getItem(INTRO_KEY),
   );
+
+  // Intro jingle, once: plays when the intro opens. Browsers block audio
+  // before any gesture, so if the first attempt cannot sound yet, the
+  // jingle waits for the visitor's first click inside the intro instead.
+  // Closing/skipping the intro stops any notes still to come.
+  useEffect(() => {
+    if (!showIntro) return undefined;
+    if (playIntroJingle()) return () => stopIntroJingle();
+    const onFirstGesture = () => playIntroJingle();
+    window.addEventListener('pointerdown', onFirstGesture, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      stopIntroJingle();
+    };
+  }, [showIntro]);
   const [heightAt, setHeightAt] = useState(0);
   const [duelResults, setDuelResults] = useState({});
   const [betResults, setBetResults] = useState({});
   const [verified, setVerified] = useState({});
   const [celebration, setCelebration] = useState(null);
+  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
   const isMobile = useIsMobile();
   const toastId = useRef(0);
 
@@ -902,6 +941,19 @@ export default function App() {
           >
             ?
           </button>
+          <button
+            className="tab sound-toggle"
+            onClick={() => {
+              const next = !soundOn;
+              setSoundOn(next);
+              setSoundEnabled(next);
+            }}
+            title={soundOn ? 'Mute dice sounds' : 'Unmute dice sounds'}
+            aria-label={soundOn ? 'Mute dice sounds' : 'Unmute dice sounds'}
+            aria-pressed={soundOn}
+          >
+            {soundOn ? '🔊' : '🔇'}
+          </button>
         </nav>
         <div className="wallet">
           <span className="net-badge">Onyx Testnet · #{height || '…'}</span>
@@ -1059,13 +1111,16 @@ export default function App() {
                         </div>
                       )}
                       {d.status === 1 && myRevealed && (
-                        <WaitingState
-                          label="Waiting for opponent to reveal…"
-                          deadline={d.deadline}
-                          height={height}
-                          heightAt={heightAt}
-                          expiredLabel="Reveal window closed — timeout claimable"
-                        />
+                        <>
+                          <WaitingRattle />
+                          <WaitingState
+                            label="Waiting for opponent to reveal…"
+                            deadline={d.deadline}
+                            height={height}
+                            heightAt={heightAt}
+                            expiredLabel="Reveal window closed — timeout claimable"
+                          />
+                        </>
                       )}
                       {d.status === 1 && !myRevealed && left > 0 && (
                         <WaitingState
@@ -1222,13 +1277,16 @@ export default function App() {
                     ) : null}
                     {(!betResults[b.id] || betResults[b.id].result === 'pending') && b.roll === 0 && b.payout === 0 && (
                       betResults[b.id]?.secretP ? (
-                        <WaitingState
-                          label="Waiting for the house to reveal…"
-                          deadline={house?.round?.id === b.roundId ? house.round.revealDeadline : null}
-                          height={height}
-                          heightAt={heightAt}
-                          expiredLabel="House reveal window closed — settlement pending"
-                        />
+                        <>
+                          <WaitingRattle />
+                          <WaitingState
+                            label="Waiting for the house to reveal…"
+                            deadline={house?.round?.id === b.roundId ? house.round.revealDeadline : null}
+                            height={height}
+                            heightAt={heightAt}
+                            expiredLabel="House reveal window closed — settlement pending"
+                          />
+                        </>
                       ) : (
                         <>
                           <WaitingState
