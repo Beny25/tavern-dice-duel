@@ -35,41 +35,63 @@ export function setSoundEnabled(on) {
   }
 }
 
-// One dice clack: a burst of filtered noise with a fast decay.
+// One dice clack: a very short woody "tok" — a filtered noise click
+// plus a low knock. Real dice clicks are 15-30 ms. The old version used
+// 70 ms bursts at 1.8-4 kHz, which rang like a wasp hitting roof tiles
+// ("tawon terbang nabrak genteng") — long + high + regular reads as a
+// buzz. Keep it short, low, and irregular.
+let noiseBuf = null;
+
+function sharedNoise(ac) {
+  if (noiseBuf && noiseBuf.sampleRate === ac.sampleRate) return noiseBuf;
+  const len = Math.floor(ac.sampleRate * 0.05);
+  noiseBuf = ac.createBuffer(1, len, ac.sampleRate);
+  const data = noiseBuf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  return noiseBuf;
+}
+
 function clack(ac, when, vol) {
-  const dur = 0.07;
-  const buffer = ac.createBuffer(1, Math.floor(ac.sampleRate * dur), ac.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < data.length; i++) {
-    data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
-  }
+  const dur = 0.02 + Math.random() * 0.012; // 20-32 ms
   const src = ac.createBufferSource();
-  src.buffer = buffer;
+  src.buffer = sharedNoise(ac);
   const filter = ac.createBiquadFilter();
   filter.type = 'bandpass';
-  filter.frequency.value = 1800 + Math.random() * 2200;
-  filter.Q.value = 1.2;
+  filter.frequency.value = 900 + Math.random() * 1100; // woody 0.9-2 kHz
+  filter.Q.value = 0.8;
   const gain = ac.createGain();
   gain.gain.setValueAtTime(vol, when);
   gain.gain.exponentialRampToValueAtTime(0.001, when + dur);
   src.connect(filter).connect(gain).connect(ac.destination);
   src.start(when);
-  src.stop(when + dur);
+  src.stop(when + dur + 0.01);
+  // Woody knock underneath: short low sine, fast decay.
+  const knock = ac.createOscillator();
+  knock.type = 'sine';
+  knock.frequency.value = 420 + Math.random() * 380;
+  const kgain = ac.createGain();
+  kgain.gain.setValueAtTime(vol * 0.55, when);
+  kgain.gain.exponentialRampToValueAtTime(0.001, when + 0.035);
+  knock.connect(kgain).connect(ac.destination);
+  knock.start(when);
+  knock.stop(when + 0.05);
 }
 
-// One rattle burst: clacks that slow down as the dice settle.
+// One rattle burst: dice tumbling in irregular clusters — 2-4 quick
+// clacks, then a random pause. Never a steady pulse train: a steady
+// train is exactly what the ear reads as a buzzing insect.
 function rattle(ac, seconds, vol) {
   const t0 = ac.currentTime + 0.02;
+  const end = t0 + seconds;
   let t = t0;
-  let gap = 0.09;
-  while (t < t0 + seconds) {
-    clack(ac, t, vol);
-    if (Math.random() < 0.5) clack(ac, t + 0.02, vol * 0.5);
-    t += gap;
-    gap = Math.min(gap * 1.18, 0.28);
+  while (t < end) {
+    const cluster = 2 + Math.floor(Math.random() * 3); // 2-4 clacks
+    for (let i = 0; i < cluster && t < end; i++) {
+      clack(ac, t, vol * (0.5 + Math.random() * 0.7));
+      t += 0.025 + Math.random() * 0.035; // 25-60 ms apart
+    }
+    t += 0.12 + Math.random() * 0.23; // 120-350 ms pause between clusters
   }
-  // Final settle clack.
-  clack(ac, t0 + seconds, vol * 1.2);
 }
 
 // ---- Waiting rattle: soft dice clacks while a result is pending ----
