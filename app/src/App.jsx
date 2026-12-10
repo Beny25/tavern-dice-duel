@@ -538,6 +538,10 @@ export default function App() {
   const [betStake, setBetStake] = useState('0.1');
   const [betPayout, setBetPayout] = useState(null);
   const [loading, setLoading] = useState(true);
+  // Onyx testnet RPC health for the status banner: 'ok' | 'slow' | 'error'.
+  // Slow = a chain refresh has been in flight over 5s; error = last
+  // refresh failed. The game itself settles on-chain either way.
+  const [rpcStatus, setRpcStatus] = useState('ok');
   const [rolling, setRolling] = useState({});
   const [showIntro, setShowIntro] = useState(
     () => typeof window !== 'undefined' && !localStorage.getItem(INTRO_KEY),
@@ -573,6 +577,7 @@ export default function App() {
   }, []);
 
   const refresh = useCallback(async () => {
+    const slowTimer = setTimeout(() => setRpcStatus('slow'), 5000);
     try {
       const [h, open, all, hs] = await Promise.all([
         getHeight(),
@@ -666,9 +671,12 @@ export default function App() {
           setVerified((prev) => ({ ...prev, ...bVerifs }));
         }
       }
+      setRpcStatus('ok');
     } catch (e) {
+      setRpcStatus('error');
       toast('error', `Chain read failed: ${e.message}`);
     } finally {
+      clearTimeout(slowTimer);
       setLoading(false);
     }
   }, [address, toast]);
@@ -994,6 +1002,25 @@ export default function App() {
           <strong>Desktop required for gameplay.</strong> Tavern Dice Duel can be explored on
           mobile, but connecting an Adena wallet and playing require a desktop browser with the
           Adena extension.
+        </div>
+      )}
+
+      {rpcStatus !== 'ok' && (
+        <div className={`rpc-ticker ${rpcStatus}`} role="status" tabIndex="0">
+          <div className="rpc-ticker-track">
+            {[0, 1].map((i) => (
+              <span className="rpc-ticker-text" key={i} aria-hidden={i === 1 || undefined}>
+                <strong>
+                  {rpcStatus === 'error'
+                    ? 'Onyx testnet RPC is not responding right now.'
+                    : 'Onyx testnet RPC is slow right now.'}
+                </strong>{' '}
+                The testnet RPC can be slow or stuck sometimes — if loading hangs, refresh in a
+                bit. Duels settle on-chain, so your stakes stay safe either way.
+                {'  ·  '}
+              </span>
+            ))}
+          </div>
         </div>
       )}
 
@@ -1468,6 +1495,10 @@ export default function App() {
             gno.land/r/g1x65…y3vk/taverndice3
           </a>{' '}
           · Deployed at block 1672488 · Testnet GNOT has no monetary value.
+        </div>
+        <div className="footer-rpc-note">
+          Note: the Onyx testnet RPC can be slow or stuck sometimes — if loading hangs, refresh
+          in a bit. Duels settle on-chain.
         </div>
         <div className="footer-links">
           <a href="https://github.com/Beny25/tavern-dice-duel" target="_blank" rel="noopener noreferrer">

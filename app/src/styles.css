@@ -70,6 +70,36 @@ body {
   color: var(--text); font-size: 14px; line-height: 1.5;
 }
 .mobile-banner strong { color: var(--gold-2); }
+/* RPC status running-text ticker (shown when Onyx RPC is slow/error) */
+.rpc-ticker {
+  margin-top: 16px; padding: 10px 0; border-radius: 12px; overflow: hidden;
+  background: rgba(224, 180, 88, .1); border: 1px solid var(--gold-dim);
+  color: var(--text); font-size: 14px; line-height: 1.5;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent);
+}
+.rpc-ticker.error { background: rgba(224, 88, 88, .12); border-color: rgba(224, 88, 88, .45); }
+.rpc-ticker strong { color: var(--gold-2); }
+.rpc-ticker.error strong { color: #f0a0a0; }
+.rpc-ticker-track {
+  display: flex; width: max-content; white-space: nowrap;
+  animation: rpc-ticker-scroll 28s linear infinite;
+  will-change: transform;
+}
+.rpc-ticker:hover .rpc-ticker-track,
+.rpc-ticker:focus .rpc-ticker-track,
+.rpc-ticker:active .rpc-ticker-track { animation-play-state: paused; }
+.rpc-ticker-text { padding-right: 8px; }
+@keyframes rpc-ticker-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rpc-ticker-track { animation: none; width: auto; white-space: normal; }
+  .rpc-ticker { padding: 10px 16px; -webkit-mask-image: none; mask-image: none; }
+  .rpc-ticker-text[aria-hidden="true"] { display: none; }
+}
+.footer-rpc-note { font-size: 12px; opacity: .85; }
 .faucet-note { font-size: 13px; margin-top: 10px; }
 .faucet-note a { color: var(--gold-2); }
 
