@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isSoundEnabled, playIntroJingle, playLose, playWin, setSoundEnabled, startWaitingRattle, stopIntroJingle, stopWaitingRattle } from './sound.js';
+import { isSoundEnabled, playDiceClack, playIntroJingle, playLose, playWin, setSoundEnabled, startWaitingRattle, stopIntroJingle, stopWaitingRattle, unlockAudio } from './sound.js';
 import {
   adenaAvailable,
   betCommitment,
@@ -123,19 +123,286 @@ function DiceFaces({ dice, sum, big }) {
   );
 }
 
+// Cube rotation that brings each value to the front, for the DIE_FACES
+// layout above (front 1, back 6, right 3, left 4, top 5, bottom 2 —
+// opposite sides sum to 7). Resting pose adds a small tavern tilt.
+const FACE_ROT = {
+  1: [0, 0],
+  2: [90, 0],
+  3: [0, -90],
+  4: [0, 90],
+  5: [-90, 0],
+  6: [0, 180],
+};
+const REST_TILT = [-4, 5];
+const STAGE_DIE = 56;
+
+function restingTransform(value, tilt) {
+  const [fx, fy] = FACE_ROT[value] || [0, 0];
+  return `rotateX(${fx - 14}deg) rotateY(${fy + 18}deg) rotateZ(${tilt}deg)`;
+}
+
+function CubeFaces() {
+  return DIE_FACES.map(([side, value]) => (
+    <div key={side} className={`dice-face face-${side}`}>
+      {Array.from({ length: 9 }, (_, i) => (
+        <span key={i} className={PIP_MAP[value].includes(i) ? 'pip on' : 'pip'} />
+      ))}
+    </div>
+  ));
+}
+
+// Physics-feel dice stage: dice are thrown in, bounce with decaying
+// energy (squash on touch, spin slowing with the bounces, wooden clacks
+// synced to each bounce), then either re-throw while waiting (mode
+// "loop") or settle exactly on the contract faces (mode "settle").
+// Cosmetic only — values always come from the realm, never from here.
+function DiceStage({ mode, values, duration = 1150, onSettled }) {
+  const stageRef = useRef(null);
+  const wrapRefs = useRef([]);
+  const cubeRefs = useRef([]);
+  const shadowRefs = useRef([]);
+  const settledRef = useRef(onSettled);
+  settledRef.current = onSettled;
+  const [rings, setRings] = useState([]);
+  const valuesKey = values ? values.join(',') : '';
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return undefined;
+    const W = stage.clientWidth || 220;
+    const H = stage.clientHeight || 104;
+    const S = STAGE_DIE;
+    const clampX = (x) => Math.max(2, Math.min(W - S - 2, x));
+    let raf = 0;
+    let cancelled = false;
+    const ringTimers = [];
+
+    const dice = [0, 1].map((i) => {
+      const value = values ? values[i] : null;
+      const [fx, fy] = value ? FACE_ROT[value] || [0, 0] : [0, 0];
+      return {
+        i,
+        value,
+        fx,
+        fy,
+        tilt: REST_TILT[i],
+        endX: clampX(W / 2 + (i === 0 ? -S - 12 : 12) + (Math.random() * 16 - 8)),
+        endY: H - S - 14 + (Math.random() * 8 - 4),
+        startX: i === 0 ? -S - 12 : W + 12,
+        delay: i * 170,
+        dur: duration + Math.random() * 200,
+        lastBounce: -1,
+        done: false,
+      };
+    });
+
+    function spawnRing(cx, cy) {
+      const id = `${Date.now()}-${Math.random()}`;
+      setRings((r) => [...r.slice(-3), { id, cx, cy }]);
+      ringTimers.push(setTimeout(() => setRings((r) => r.filter((x) => x.id !== id)), 650));
+    }
+
+    function runCycle(cycleStart) {
+      // Fresh throw parameters each cycle (loop mode re-throws).
+      dice.forEach((d) => {
+        d.turnsX = 2 + Math.floor(Math.random() * 2);
+        d.turnsY = 3 + Math.floor(Math.random() * 2);
+        d.dirX = Math.random() < 0.5 ? 1 : -1;
+        d.dirY = Math.random() < 0.5 ? 1 : -1;
+        d.spinX = d.dirX * 360 * d.turnsX + d.fx;
+        d.spinY = d.dirY * 360 * d.turnsY + d.fy;
+        d.lastBounce = -1;
+        d.done = false;
+        if (mode === 'loop') {
+          d.endX = clampX(W / 2 + (d.i === 0 ? -S - 12 : 12) + (Math.random() * 16 - 8));
+        }
+      });
+      const cycleDur = Math.max(...dice.map((d) => d.delay + d.dur));
+
+      function frame(now) {
+        if (cancelled) return;
+        const elapsed = now - cycleStart;
+        let allDone = true;
+        dice.forEach((d) => {
+          const wrap = wrapRefs.current[d.i];
+          const cube = cubeRefs.current[d.i];
+          const shadow = shadowRefs.current[d.i];
+          if (!wrap || !cube) return;
+          const t = (elapsed - d.delay) / d.dur;
+          if (t < 0) {
+            allDone = false;
+            wrap.style.transform = `translate(${d.startX}px, ${d.endY - 24}px)`;
+            return;
+          }
+          if (t >= 1) {
+            if (!d.done) {
+              d.done = true;
+              wrap.style.transform = `translate(${d.endX}px, ${d.endY}px)`;
+              cube.style.transform = restingTransform(d.value || 1, d.tilt);
+              if (shadow) {
+                shadow.style.transform = 'translateX(-50%) scale(1)';
+                shadow.style.opacity = '1';
+                shadow.style.bottom = '-10px';
+              }
+              if (mode === 'settle') {
+                spawnRing(d.endX + S / 2, d.endY + S + 4);
+                playDiceClack(0.85);
+              }
+            }
+            return;
+          }
+          allDone = false;
+          const ease = 1 - Math.pow(1 - t, 3);
+          const x = d.startX + (d.endX - d.startX) * ease;
+          const bounces = 4;
+          const seg = t * bounces;
+          const segT = seg - Math.floor(seg);
+          const energy = Math.pow(1 - t, 1.35);
+          const arcH = (d.i === 0 ? 58 : 68) * energy + 3;
+          const h = Math.sin(segT * Math.PI) * arcH;
+          const y = d.endY - 24 + 24 * ease - h;
+          const squash = segT > 0.92 || segT < 0.08 ? 1 - 0.12 * energy : 1;
+          wrap.style.transform = `translate(${x}px, ${y}px) scale(1, ${squash})`;
+          cube.style.transform =
+            `rotateX(${d.spinX * ease - 14 * ease}deg) ` +
+            `rotateY(${d.spinY * ease + 18 * ease}deg) rotateZ(${d.tilt * ease}deg)`;
+          if (shadow) {
+            const shScale = 1 - Math.min(h / 130, 0.5);
+            shadow.style.transform = `translateX(-50%) scale(${shScale})`;
+            shadow.style.opacity = String(0.35 + 0.65 * shScale);
+            shadow.style.bottom = `${-10 - h * 0.92}px`;
+          }
+          const b = Math.floor(seg);
+          if (b !== d.lastBounce && t > 0.04) {
+            d.lastBounce = b;
+            playDiceClack(0.3 + energy * 0.7);
+          }
+        });
+        if (allDone) {
+          if (mode === 'settle') {
+            ringTimers.push(setTimeout(() => {
+              if (!cancelled) settledRef.current?.();
+            }, 140));
+          } else {
+            // Brief rest, then throw again while still waiting.
+            ringTimers.push(setTimeout(() => {
+              if (!cancelled) runCycle(performance.now());
+            }, 650));
+          }
+          return;
+        }
+        raf = requestAnimationFrame(frame);
+      }
+      raf = requestAnimationFrame(frame);
+      return cycleDur;
+    }
+
+    runCycle(performance.now());
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      ringTimers.forEach(clearTimeout);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, valuesKey, duration]);
+
+  return (
+    <div className="dice-stage" ref={stageRef} aria-hidden="true">
+      {[0, 1].map((i) => (
+        <div
+          key={i}
+          className="die-wrap"
+          ref={(el) => { wrapRefs.current[i] = el; }}
+        >
+          <div className="die-shadow" ref={(el) => { shadowRefs.current[i] = el; }} />
+          <div className="dice-scene big">
+            <div className="dice big" ref={(el) => { cubeRefs.current[i] = el; }}>
+              <CubeFaces />
+            </div>
+          </div>
+        </div>
+      ))}
+      {rings.map((r) => (
+        <span key={r.id} className="settle-ring" style={{ left: r.cx, top: r.cy }} />
+      ))}
+    </div>
+  );
+}
+
+// Resting 3D dice showing the contract faces (settled display; the same
+// pose the settle animation lands in, so there is no visual jump).
+function RestingDice({ dice, sum }) {
+  return (
+    <span className="resting-dice">
+      <span className="dice-stage resting" aria-hidden="true">
+        {[0, 1].map((i) => (
+          <span
+            key={i}
+            className="die-wrap resting"
+            style={{ left: i === 0 ? 14 : 84 }}
+            role="img"
+            aria-label={`Die showing ${dice[i]}`}
+          >
+            <span className="die-shadow" />
+            <span className="dice-scene big">
+              <span className="dice big" style={{ transform: restingTransform(dice[i], REST_TILT[i]) }}>
+                <CubeFaces />
+              </span>
+            </span>
+          </span>
+        ))}
+      </span>
+      {sum != null && <span className="dice-sum">= {sum}</span>}
+    </span>
+  );
+}
+
 function DicePair({ state, sum, label, dice }) {
-  if (state === 'rolling') {
+  const reduced = usePrefersReducedMotion();
+  const hasDice = !!(dice && FACE_ROT[dice[0]] && FACE_ROT[dice[1]]);
+  // Phase: rolling (waiting) -> settling (result just landed, animate
+  // onto the real faces) -> settled. Mounting directly in a settled
+  // state (history cards) skips the animation entirely.
+  const [phase, setPhase] = useState(() => (state === 'rolling' ? 'rolling' : 'settled'));
+  const [prevState, setPrevState] = useState(state);
+  if (state !== prevState) {
+    setPrevState(state);
+    if (state === 'rolling') {
+      setPhase('rolling');
+    } else if (phase === 'rolling') {
+      setPhase(hasDice && !reduced ? 'settling' : 'settled');
+    }
+  }
+
+  if (phase === 'rolling' && state === 'rolling') {
     return (
       <div className="dice-pair" role="status" aria-label="Dice rolling">
-        <Die delay="0s" />
-        <Die delay="0.14s" />
-        <span className="dice-caption">Rolling…</span>
+        {reduced ? (
+          <>
+            <span className="dice-token" aria-hidden="true">⚄</span>
+            <span className="dice-caption">Rolling…</span>
+          </>
+        ) : (
+          <>
+            <DiceStage mode="loop" duration={1500} />
+            <span className="dice-caption">Rolling…</span>
+          </>
+        )}
+      </div>
+    );
+  }
+  if (phase === 'settling' && hasDice) {
+    return (
+      <div className={`dice-pair settled ${state}`} role="status" aria-label="Dice landing">
+        <DiceStage mode="settle" values={dice} onSettled={() => setPhase('settled')} />
+        <span className="dice-caption">Landing…</span>
       </div>
     );
   }
   return (
     <div className={`dice-pair settled ${state}`} role="status">
-      {dice ? <DiceFaces dice={dice} sum={sum} /> : <span className="dice-token" aria-hidden="true">⚄</span>}
+      {hasDice ? <RestingDice dice={dice} sum={sum} /> : <span className="dice-token" aria-hidden="true">⚄</span>}
       {label && <span className="dice-caption">{label}</span>}
     </div>
   );
@@ -261,17 +528,26 @@ function usePrefersReducedMotion() {
 function ResultCelebration({ duel, result, verified, address, onClose }) {
   const reduced = usePrefersReducedMotion();
   const [landed, setLanded] = useState(reduced);
+  const iAmC = duel.challenger === address;
+  const myDice = iAmC ? result?.diceC : result?.diceO;
+  const mySum = iAmC ? result?.sumC : result?.sumO;
+  const oppDice = iAmC ? result?.diceO : result?.diceC;
+  const oppSum = iAmC ? result?.sumO : result?.sumC;
+  const hasDice = !!(myDice && oppDice && FACE_ROT[myDice[0]] && FACE_ROT[myDice[1]]);
   useEffect(() => {
-    if (reduced) {
-      setLanded(true);
-      return undefined;
+    if (reduced || !hasDice) {
+      // No dice to land (timeout/cancel) or reduced motion: the dice
+      // stage is skipped and the outcome shows right away. The short
+      // delay keeps the old reveal beat for the no-dice case.
+      const t = setTimeout(() => setLanded(true), reduced ? 0 : 900);
+      return () => clearTimeout(t);
     }
-    // Faces spin as motion, then land on the contract faces. No dice
-    // sound here by design — the rattle plays while waiting for the
-    // result and stops the moment it lands (see WaitingRattle).
-    const t = setTimeout(() => setLanded(true), 1700);
+    // Safety net only: DiceStage calls onSettled when the throw lands
+    // on the contract faces; this timer just guarantees the overlay
+    // never waits forever if a frame is dropped.
+    const t = setTimeout(() => setLanded(true), 2600);
     return () => clearTimeout(t);
-  }, [reduced]);
+  }, [reduced, hasDice]);
 
   const outcome = duelOutcome(result, duel, address);
   // Win/lose jingle once the dice land (sound only; outcome is from the realm).
@@ -280,14 +556,8 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
     if (outcome.kind === 'win') playWin();
     else if (outcome.kind === 'lose') playLose();
   }, [landed, outcome.kind]);
-  const iAmC = duel.challenger === address;
-  const myDice = iAmC ? result?.diceC : result?.diceO;
-  const mySum = iAmC ? result?.sumC : result?.sumO;
-  const oppDice = iAmC ? result?.diceO : result?.diceC;
-  const oppSum = iAmC ? result?.sumO : result?.sumC;
   const pot = duel.stake * 2;
   const prize = pot - Math.floor(pot / 100);
-  const hasDice = !!(myDice && oppDice);
 
   return (
     <div className={`celebration-backdrop ${landed ? `landed ${outcome.kind}` : ''}`} role="dialog" aria-label="Duel result">
@@ -301,11 +571,11 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
           </div>
         )}
         <div className="celebration-dice" aria-hidden="true">
-          {!landed ? (
-            <>
-              <Die delay="0s" />
-              <Die delay="0.14s" />
-            </>
+          {!landed && hasDice && !reduced ? (
+            // Thrown dice bounce and settle exactly on my contract
+            // faces; bounce clacks are part of the roll, the win/lose
+            // jingle still waits for the landing.
+            <DiceStage mode="settle" values={myDice} duration={1400} onSettled={() => setLanded(true)} />
           ) : hasDice ? (
             <>
               <DiceFaces dice={myDice} sum={mySum} big />
@@ -919,7 +1189,10 @@ export default function App() {
   const blocksLeft = (deadline) => (deadline == null ? null : deadline - height);
 
   return (
-    <div className="app">
+    // Any pointer gesture unlocks the AudioContext here, inside the
+    // handler, so dice clacks during animation frames can actually
+    // sound (browsers keep contexts created outside gestures silent).
+    <div className="app" onPointerDownCapture={() => unlockAudio()}>
       <header className="topbar">
         <div className="brand">
           <img className="brand-logo" src={`${import.meta.env.BASE_URL}logo.png`} alt="" width="44" height="44" />
