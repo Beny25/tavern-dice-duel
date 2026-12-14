@@ -16,6 +16,7 @@ import {
   getHeight,
   gnotToUgnot,
   houseState,
+  HOUSE_ENABLED,
   listAllDuels,
   loadSecret,
   loadPendingSecret,
@@ -35,10 +36,6 @@ import {
 const STATUS_LABEL = ['Open', 'In reveal', 'Settled'];
 const BET_LABEL = ['Low (2–6)', 'Seven', 'High (8–12)'];
 const BET_MULT = ['2.3×', '5.7×', '2.3×'];
-// House table is closed for now (Vanilla, 14 Des): it opens on mainnet once
-// the keeper is ready; today it is live on testnet only. Flip to true to
-// reopen the betting UI — no other change needed.
-const HOUSE_OPEN = false;
 
 function shortAddr(a) {
   return a ? `${a.slice(0, 8)}…${a.slice(-5)}` : '—';
@@ -1276,7 +1273,7 @@ export default function App() {
             PvP Arena
           </button>
           <button className={tab === 'house' ? 'tab tab-house active' : 'tab tab-house'} onClick={() => setTab('house')}>
-            House Table{!HOUSE_OPEN && <span className="soon-tag">Soon</span>}
+            House Table{!HOUSE_ENABLED && <span className="soon-tag">Soon</span>}
           </button>
           <button className={tab === 'history' ? 'tab active' : 'tab'} onClick={() => setTab('history')}>
             History
@@ -1559,12 +1556,14 @@ export default function App() {
       {tab === 'house' && (
         <main>
           <section className="panel hero panel-house">
-            <h1>House Table {!HOUSE_OPEN && <span className="soon-badge">Coming Soon</span>}</h1>
-            {HOUSE_OPEN ? (
+            <h1>House Table {!HOUSE_ENABLED && <span className="soon-badge">Coming Soon</span>}</h1>
+            {HOUSE_ENABLED ? (
               <p>
                 Play solo against the tavern bankroll. The house commits its secret before betting
                 opens; your roll derives from both secrets. If the house never reveals, revealed
                 bets win automatically at full payout. House edge ≈ 4.2%, shown in the open.
+                The House Table is testnet-only for now — mainnet is coming soon, once the
+                keeper is ready to guard the table around the clock.
               </p>
             ) : (
               <p>
@@ -1590,7 +1589,7 @@ export default function App() {
             </div>
           </section>
 
-          {HOUSE_OPEN && (
+          {HOUSE_ENABLED && (
           <section className="panel">
             <h2>Place a bet</h2>
             <div className="bet-types">
