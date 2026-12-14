@@ -558,3 +558,53 @@ input:focus { outline: 1px solid var(--gold-dim); }
   .brand-name { font-size: 24px; }
   .panel h1 { font-size: 32px; }
 }
+
+/* ---- Premium pass 14 Des (2): gold line icons + tiered hierarchy ---- */
+/* Inline SVG icons share one stroke style and inherit currentColor */
+.icon { flex: none; vertical-align: -3px; }
+.btn .icon { margin-right: 2px; }
+.dice-token .icon { color: var(--gold-2); }
+.celebration-trophy { color: var(--gold); line-height: 0; }
+.celebration-trophy .icon { filter: drop-shadow(0 0 12px rgba(212, 175, 55, .55)); }
+.sound-toggle { display: inline-flex; align-items: center; justify-content: center; color: var(--gold-2); }
+.sound-toggle:hover { color: var(--gold); }
+.verified-badge { display: flex; align-items: center; gap: 5px; }
+.icon-check { vertical-align: 0; }
+
+/* Tap targets: tabs and buttons reach a comfortable 44px */
+.tab { min-height: 44px; display: inline-flex; align-items: center; }
+.btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.btn.small { min-height: 38px; }
+.faucet-btn { min-height: 44px; }
+
+/* Tiered panels: action panels glow, list/history panels recede */
+.panel-action {
+  background: linear-gradient(180deg, #2b2011, #1d160c);
+  border-color: rgba(212, 175, 55, .5);
+  box-shadow: 0 14px 36px rgba(0,0,0,.45), 0 0 26px rgba(212,175,55,.10);
+}
+.panel-list {
+  background: linear-gradient(180deg, #16110a, #120e08);
+  border-color: rgba(58, 47, 29, .75);
+  box-shadow: 0 6px 18px rgba(0,0,0,.28);
+}
+.panel-list h2 { color: #d9c48f; font-size: 23px; }
+.panel-list .card {
+  background: #0f0c07; border-color: rgba(58, 47, 29, .8);
+}
+.panel-house-action {
+  border-color: rgba(157, 107, 255, .55);
+  box-shadow: 0 14px 36px rgba(0,0,0,.45), 0 0 26px rgba(157,107,255,.12);
+}
+.panel-house-action h2 { color: var(--violet-2); }
+
+/* One gold primary per view: ghost secondaries stay quiet until hover */
+.btn.ghost:hover:not(:disabled) {
+  background: rgba(212, 175, 55, .12);
+  border-color: var(--gold);
+  color: var(--gold-2);
+}
+.btn-join { width: 100%; }
+.btn-connect { border-color: var(--gold); font-weight: bold; }
+.btn.gold { box-shadow: 0 4px 16px rgba(212, 175, 55, .22); }
+.btn.gold:disabled { box-shadow: none; }

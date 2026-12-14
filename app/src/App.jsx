@@ -33,6 +33,60 @@ import {
   verifyDuelResult,
 } from './gno.js';
 
+// ---- Gold line icons (inline SVG, one stroke style; no emoji chrome) ----
+function DiceIcon({ size = 20 }) {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" focusable="false">
+      <rect x="3.5" y="3.5" width="17" height="17" rx="4" />
+      <circle cx="8.2" cy="8.2" r="1.35" fill="currentColor" stroke="none" />
+      <circle cx="15.8" cy="8.2" r="1.35" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.35" fill="currentColor" stroke="none" />
+      <circle cx="8.2" cy="15.8" r="1.35" fill="currentColor" stroke="none" />
+      <circle cx="15.8" cy="15.8" r="1.35" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function SoundIcon({ on, size = 19 }) {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" />
+      {on ? (
+        <>
+          <path d="M15.5 9.2a4.2 4.2 0 0 1 0 5.6" />
+          <path d="M18.2 6.8a7.6 7.6 0 0 1 0 10.4" />
+        </>
+      ) : (
+        <>
+          <path d="M15.5 9.5l5 5" />
+          <path d="M20.5 9.5l-5 5" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+function TrophyIcon({ size = 46 }) {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M7 4h10v5.2a5 5 0 0 1-10 0V4z" />
+      <path d="M7 5.5H4.6a2.9 2.9 0 0 0 2.9 4.4" />
+      <path d="M17 5.5h2.4a2.9 2.9 0 0 1-2.9 4.4" />
+      <path d="M12 14.2v2.6" />
+      <path d="M8.8 20h6.4" />
+      <path d="M10 16.8h4l.7 3.2H9.3L10 16.8z" />
+    </svg>
+  );
+}
+
+function CheckIcon({ size = 13 }) {
+  return (
+    <svg className="icon icon-check" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M4.5 12.5l5 5L19.5 6.5" />
+    </svg>
+  );
+}
+
 const STATUS_LABEL = ['Open', 'In reveal', 'Settled'];
 const BET_LABEL = ['Low (2–6)', 'Seven', 'High (8–12)'];
 const BET_MULT = ['2.3×', '5.7×', '2.3×'];
@@ -381,7 +435,7 @@ function DicePair({ state, sum, label, dice }) {
       <div className="dice-pair" role="status" aria-label="Dice rolling">
         {reduced ? (
           <>
-            <span className="dice-token" aria-hidden="true">⚄</span>
+            <span className="dice-token" aria-hidden="true"><DiceIcon size={27} /></span>
             <span className="dice-caption">Rolling…</span>
           </>
         ) : (
@@ -403,7 +457,7 @@ function DicePair({ state, sum, label, dice }) {
   }
   return (
     <div className={`dice-pair settled ${state}`} role="status">
-      {hasDice ? <RestingDice dice={dice} sum={sum} /> : <span className="dice-token" aria-hidden="true">⚄</span>}
+      {hasDice ? <RestingDice dice={dice} sum={sum} /> : <span className="dice-token" aria-hidden="true"><DiceIcon size={27} /></span>}
       {label && <span className="dice-caption">{label}</span>}
     </div>
   );
@@ -433,7 +487,7 @@ function DemoDice() {
 
   const sum = roll ? roll.values[0] + roll.values[1] : null;
   return (
-    <section className="panel demo-dice" aria-label="Demo dice, no wallet needed">
+    <section className="panel panel-action demo-dice" aria-label="Demo dice, no wallet needed">
       <div className="demo-copy">
         <h2>No wallet? Try the dice</h2>
         <p>
@@ -442,7 +496,7 @@ function DemoDice() {
           settle from both players' secrets on Gno.land.
         </p>
         <button className="btn gold demo-btn" onClick={throwDice} disabled={isRolling}>
-          {isRolling ? '🎲 Rolling…' : roll ? '🎲 Throw again (demo)' : '🎲 Try the dice (demo)'}
+          <DiceIcon size={19} /> {isRolling ? 'Rolling…' : roll ? 'Throw again (demo)' : 'Try the dice (demo)'}
         </button>
       </div>
       <div className="demo-stage-wrap">
@@ -460,7 +514,7 @@ function DemoDice() {
           </div>
         ) : (
           <div className="dice-stage demo-placeholder" aria-hidden="true">
-            <span className="dice-token">⚄</span>
+            <span className="dice-token"><DiceIcon size={27} /></span>
           </div>
         )}
         <div className="demo-result" role="status" aria-live="polite">
@@ -568,7 +622,7 @@ function BetHistoryCard({ bet, result, verified }) {
           label={outcome?.label}
         />
       )}
-      {verified && <p className="verified-badge">✓ Verified locally</p>}
+      {verified && <p className="verified-badge"><CheckIcon /> Verified locally</p>}
     </article>
   );
 }
@@ -650,14 +704,14 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
               <DiceFaces dice={oppDice} sum={oppSum} big tone="violet" />
             </>
           ) : (
-            <span className="dice-token celebration-token">⚄</span>
+            <span className="dice-token celebration-token"><DiceIcon size={36} /></span>
           )}
         </div>
         {landed && (
           <>
             {outcome.kind === 'win' && (
               <>
-                <div className="celebration-trophy" aria-hidden="true">🏆</div>
+                <div className="celebration-trophy" aria-hidden="true"><TrophyIcon /></div>
                 <h2>CONGRATULATIONS — YOU WON!</h2>
                 <p className="celebration-sub">The tavern is yours tonight.</p>
                 <p className="celebration-prize">+{ugnotToGnot(prize)} GNOT</p>
@@ -676,7 +730,7 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
               </>
             )}
             <p className="celebration-detail">{outcome.label} · Duel #{duel.id}</p>
-            {verified && <p className="verified-badge">✓ Verified locally — dice recomputed from both secrets</p>}
+            {verified && <p className="verified-badge"><CheckIcon /> Verified locally — dice recomputed from both secrets</p>}
             <button className="btn gold celebration-back" onClick={onClose}>
               BACK TO TAVERN
             </button>
@@ -820,7 +874,7 @@ function IntroCarousel({ onClose }) {
               <Die delay="0.14s" />
             </>
           ) : (
-            <span className="dice-token intro-token">⚄</span>
+            <span className="dice-token intro-token"><DiceIcon size={32} /></span>
           )}
         </div>
         <div className="intro-step-label">
@@ -1300,7 +1354,7 @@ export default function App() {
             aria-label={soundOn ? 'Mute dice sounds' : 'Unmute dice sounds'}
             aria-pressed={soundOn}
           >
-            {soundOn ? '🔊' : '🔇'}
+            <SoundIcon on={soundOn} />
           </button>
         </nav>
         <div className="wallet">
@@ -1321,7 +1375,7 @@ export default function App() {
               <span className="bal">{balance == null ? '…' : `${ugnotToGnot(balance)} GNOT`}</span>
             </div>
           ) : (
-            <button className="btn gold" onClick={onConnect} disabled={busy || isMobile}>
+            <button className="btn ghost btn-connect" onClick={onConnect} disabled={busy || isMobile}>
               {isMobile ? 'Desktop required' : adenaAvailable() ? 'Connect Adena' : 'Install Adena'}
             </button>
           )}
@@ -1370,7 +1424,7 @@ export default function App() {
 
       {tab === 'pvp' && (
         <main>
-          <section className="panel hero">
+          <section className="panel panel-action hero">
             <h1>PvP Dice Duel</h1>
             <p>
               Both duelists escrow GNOT and commit a secret hash. After both reveal, the dice
@@ -1396,7 +1450,7 @@ export default function App() {
             </p>
           </section>
 
-          <section className="panel">
+          <section className="panel panel-list">
             <h2>Open duels</h2>
             {openDuels.length === 0 && <p className="muted">No open duels right now. Open one above.</p>}
             <div className="cards">
@@ -1416,7 +1470,7 @@ export default function App() {
                   )}
                   {expired ? (
                     <button
-                      className="btn gold"
+                      className={mine ? 'btn gold' : 'btn ghost'}
                       disabled={busy || !address || isMobile}
                       onClick={() => runTx(`Refund duel #${d.id}`, () =>
                         callRealm({ from: address, func: 'RefundExpiredDuel', args: [d.id] }))}
@@ -1433,7 +1487,7 @@ export default function App() {
                       Cancel &amp; refund
                     </button>
                   ) : (
-                    <button className="btn gold" disabled={busy || !!backup || !address || isMobile} onClick={() => joinDuel(d)}>
+                    <button className="btn ghost btn-join" disabled={busy || !!backup || !address || isMobile} onClick={() => joinDuel(d)}>
                       Join for {ugnotToGnot(d.stake)} GNOT
                     </button>
                   )}
@@ -1444,7 +1498,7 @@ export default function App() {
           </section>
 
           {address && (
-            <section className="panel">
+            <section className="panel panel-list">
               <h2>My duels</h2>
               {myDuels.length === 0 && <p className="muted">You have no duels yet.</p>}
               <div className="cards">
@@ -1516,7 +1570,7 @@ export default function App() {
                         </div>
                       )}
                       {d.status === 2 && verified[`duel:${d.id}`] && (
-                        <p className="verified-badge">✓ Verified locally</p>
+                        <p className="verified-badge"><CheckIcon /> Verified locally</p>
                       )}
                       {rolling[`duel:${d.id}`] ? (
                         <DicePair state="rolling" />
@@ -1555,7 +1609,7 @@ export default function App() {
 
       {tab === 'house' && (
         <main>
-          <section className="panel hero panel-house">
+          <section className="panel panel-action hero panel-house">
             <h1>House Table {!HOUSE_ENABLED && <span className="soon-badge">Coming Soon</span>}</h1>
             {HOUSE_ENABLED ? (
               <p>
@@ -1590,7 +1644,7 @@ export default function App() {
           </section>
 
           {HOUSE_ENABLED && (
-          <section className="panel">
+          <section className="panel panel-action panel-house-action">
             <h2>Place a bet</h2>
             <div className="bet-types">
               {BET_LABEL.map((label, i) => (
@@ -1616,7 +1670,7 @@ export default function App() {
           )}
 
           {address && (
-            <section className="panel">
+            <section className="panel panel-list">
               <h2>My bets</h2>
               {myBets.filter((b) => !betResults[b.id] || betResults[b.id].result === 'pending').length === 0 && (
                 <p className="muted">No active bets right now — settled bets live in My house bets below.</p>
@@ -1640,7 +1694,7 @@ export default function App() {
                         <DiceFaces dice={betResults[b.id].dice} sum={betResults[b.id].sum} />
                       </div>
                     )}
-                    {verified[`bet:${b.id}`] && <p className="verified-badge">✓ Verified locally</p>}
+                    {verified[`bet:${b.id}`] && <p className="verified-badge"><CheckIcon /> Verified locally</p>}
                     {rolling[`bet:${b.id}`] ? (
                       <DicePair state="rolling" />
                     ) : betResults[b.id]?.dice ? (
@@ -1689,7 +1743,7 @@ export default function App() {
             </section>
           )}
           {address && (
-            <section className="panel">
+            <section className="panel panel-list">
               <h2>My house bets</h2>
               {myBets.length === 0 && <p className="muted">No house bets yet — your settled results will live here.</p>}
               <div className="cards">
@@ -1709,7 +1763,7 @@ export default function App() {
 
       {tab === 'how' && (
         <main>
-          <section className="panel hero">
+          <section className="panel panel-action hero">
             <h1>How Tavern Dice Duel works</h1>
             <p>
               Tavern Dice Duel is a provably fair dice game on the Gno Onyx testnet. Every stake
@@ -1719,7 +1773,7 @@ export default function App() {
             </p>
           </section>
 
-          <section className="panel">
+          <section className="panel panel-list">
             <h2>The fairness trick: commit, then reveal</h2>
             <p className="muted">
               Dice on a blockchain need randomness nobody can rig. We use commit–reveal: each
@@ -1740,7 +1794,7 @@ export default function App() {
             </p>
           </section>
 
-          <section className="panel">
+          <section className="panel panel-list">
             <h2>PvP Arena — player vs player</h2>
             <ol className="steps">
               <li>Open a duel with a stake, or join an open duel from the list.</li>
@@ -1758,7 +1812,7 @@ export default function App() {
             </p>
           </section>
 
-          <section className="panel">
+          <section className="panel panel-list">
             <h2>House Table — play against the bankroll</h2>
             <ol className="steps">
               <li>The house commits its secret first, before betting opens.</li>
@@ -1774,7 +1828,7 @@ export default function App() {
             </p>
           </section>
 
-          <section className="panel">
+          <section className="panel panel-list">
             <h2>Good to know</h2>
             <ul className="steps">
               <li>Desktop + the Adena wallet extension are required to play; mobile is read-only.</li>
@@ -1789,7 +1843,7 @@ export default function App() {
 
       {tab === 'history' && (
         <main>
-          <section className="panel">
+          <section className="panel panel-list">
             <h2>Recent settled duels</h2>
             {history.length === 0 && <p className="muted">No settled duels yet.</p>}
             <div className="cards">
@@ -1815,13 +1869,13 @@ export default function App() {
                       <DiceFaces dice={duelResults[d.id].diceO} sum={duelResults[d.id].sumO} tone="violet" />
                     </div>
                   )}
-                  {verified[`duel:${d.id}`] && <p className="verified-badge">✓ Verified locally</p>}
+                  {verified[`duel:${d.id}`] && <p className="verified-badge"><CheckIcon /> Verified locally</p>}
                 </article>
               ))}
             </div>
           </section>
           {address && (
-            <section className="panel">
+            <section className="panel panel-list">
               <h2>My house bets</h2>
               {myBets.length === 0 && <p className="muted">No house bets yet.</p>}
               <div className="cards">
