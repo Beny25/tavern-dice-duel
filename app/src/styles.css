@@ -70,6 +70,22 @@ body {
   color: var(--text); font-size: 14px; line-height: 1.5;
 }
 .mobile-banner strong { color: var(--gold-2); }
+/* No-wallet demo dice panel (local random only, never on-chain) */
+.demo-dice {
+  margin-top: 16px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap;
+}
+.demo-copy { flex: 1 1 260px; min-width: min(260px, 100%); }
+.demo-copy p { margin: 0; font-size: 14px; }
+.demo-copy strong { color: var(--gold-2); }
+.demo-btn { margin-top: 12px; min-height: 48px; padding: 12px 22px; font-size: 16px; }
+.demo-stage-wrap { flex: 1 1 240px; max-width: 340px; min-width: min(240px, 100%); }
+.demo-stage-wrap .dice-stage { width: 100%; max-width: none; height: 118px; }
+.demo-placeholder { display: flex; align-items: center; justify-content: center; }
+.demo-resting { display: flex; align-items: center; justify-content: center; min-height: 118px; }
+.demo-result {
+  min-height: 24px; margin-top: 8px; text-align: center;
+  color: var(--gold-2); font-weight: bold; font-size: 15px;
+}
 /* RPC status running-text ticker (shown when Onyx RPC is slow/error) */
 .rpc-ticker {
   margin-top: 16px; padding: 10px 0; border-radius: 12px; overflow: hidden;

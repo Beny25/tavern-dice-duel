@@ -408,6 +408,72 @@ function DicePair({ state, sum, label, dice }) {
   );
 }
 
+// ---- No-wallet demo dice ----
+// For phone visitors and judges: Adena is a desktop extension, so this
+// lets anyone feel the throw animation + clacks without connecting.
+// Fully isolated by design: faces are local Math.random, nothing here
+// reads or writes wallet, contract, game state, or localStorage, and
+// the copy says so out loud. Reuses DiceStage/RestingDice as-is.
+function DemoDice() {
+  const reduced = usePrefersReducedMotion();
+  const [roll, setRoll] = useState(null); // { id, values: [a, b] }
+  const [rolling, setRolling] = useState(false);
+
+  // Derived, not stored: if reduced-motion turns on mid-throw the stage
+  // unmounts before reporting settled, and this releases the button.
+  const isRolling = rolling && !reduced;
+
+  function throwDice() {
+    unlockAudio(); // inside the click gesture, per sound.js contract
+    const values = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
+    setRoll({ id: Date.now(), values });
+    setRolling(!reduced);
+  }
+
+  const sum = roll ? roll.values[0] + roll.values[1] : null;
+  return (
+    <section className="panel demo-dice" aria-label="Demo dice, no wallet needed">
+      <div className="demo-copy">
+        <h2>No wallet? Try the dice</h2>
+        <p>
+          <strong>Demo only</strong> — a local random roll in your browser.
+          Not on-chain, no wallet needed, no stakes or points. Real duels
+          settle from both players' secrets on Gno.land.
+        </p>
+        <button className="btn gold demo-btn" onClick={throwDice} disabled={isRolling}>
+          {isRolling ? '🎲 Rolling…' : roll ? '🎲 Throw again (demo)' : '🎲 Try the dice (demo)'}
+        </button>
+      </div>
+      <div className="demo-stage-wrap">
+        {roll && !reduced ? (
+          <DiceStage
+            key={roll.id}
+            mode="settle"
+            values={roll.values}
+            duration={1250}
+            onSettled={() => setRolling(false)}
+          />
+        ) : roll ? (
+          <div className="demo-resting">
+            <RestingDice dice={roll.values} sum={null} />
+          </div>
+        ) : (
+          <div className="dice-stage demo-placeholder" aria-hidden="true">
+            <span className="dice-token">⚄</span>
+          </div>
+        )}
+        <div className="demo-result" role="status" aria-live="polite">
+          {isRolling
+            ? 'Rolling…'
+            : roll
+              ? `Demo roll: ${roll.values[0]} + ${roll.values[1]} = ${sum}`
+              : 'Tap the button — sound on for the wooden thocks.'}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 // ---- Result labels (v3 sub-status; a timeout is never a tie) ----
 function duelOutcome(result, duel, address) {
   // Returns { kind: 'win'|'lose'|'neutral', label } from the viewer's seat.
@@ -1269,6 +1335,8 @@ export default function App() {
           height="686"
         />
       </div>
+
+      <DemoDice />
 
       {isMobile && (
         <div className="mobile-banner" role="note">
