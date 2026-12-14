@@ -134,6 +134,43 @@ export function stopWaitingRattle() {
   waitingTimer = null;
 }
 
+// ---- Audio unlock + bounce clacks for the throw animation ----
+// Browsers only let an AudioContext start inside a user gesture, so the
+// app calls unlockAudio() from pointer handlers; the animation frames
+// themselves never create or resume a context (a suspended one would
+// just stay silent). Clacks reuse Beny's "Meja" recipe, scaled by the
+// bounce energy: harder bounces are louder and brighter, and both die
+// away as the dice settle — low, slow and irregular, never a buzz.
+export function unlockAudio() {
+  if (!isSoundEnabled()) return;
+  try {
+    const ac = audioCtx();
+    if (ac && ac.state === 'suspended') void ac.resume();
+  } catch {
+    // cosmetic only
+  }
+}
+
+export function playDiceClack(energy) {
+  if (!isSoundEnabled()) return;
+  try {
+    const ac = ctx; // never create here: unlock happens on gesture
+    if (!ac || ac.state !== 'running') return;
+    const e = Math.max(0, Math.min(1, energy));
+    clack(ac, ac.currentTime, 0.07 + e * 0.34, {
+      f0: 420 + e * 260,
+      f1: 950 + e * 500,
+      d0: DICE_CFG.d0,
+      d1: DICE_CFG.d1,
+      q: DICE_CFG.q,
+      kf: 170 + e * 70,
+      kv: DICE_CFG.kv,
+    });
+  } catch {
+    // cosmetic only
+  }
+}
+
 function tone(ac, when, freq, dur, vol, type = 'triangle', slideTo = null) {
   const osc = ac.createOscillator();
   osc.type = type;
