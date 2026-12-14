@@ -496,7 +496,7 @@ function DemoDice() {
           settle from both players' secrets on Gno.land.
         </p>
         <button className="btn gold demo-btn" onClick={throwDice} disabled={isRolling}>
-          <DiceIcon size={19} /> {isRolling ? 'Rolling…' : roll ? 'Throw again (demo)' : 'Try the dice (demo)'}
+          <DiceIcon size={19} /> {isRolling ? 'Throwing…' : roll ? 'Throw again (demo)' : 'Throw the dice (demo)'}
         </button>
       </div>
       <div className="demo-stage-wrap">
@@ -1439,20 +1439,12 @@ export default function App() {
               <button className="btn gold" onClick={createDuel} disabled={busy || !!backup || !address || isMobile}>
                 Open a duel
               </button>
-              {!address && !isMobile && <span className="hint">Connect Adena to play.</span>}
             </div>
-            <p className="faucet-note">
-              Need GNOT to play? The{' '}
-              <a href="https://faucet.gno.land/" target="_blank" rel="noopener noreferrer">
-                official Gno.land faucet
-              </a>{' '}
-              provides Onyx Testnet GNOT. Testnet GNOT has no real monetary value.
-            </p>
           </section>
 
           <section className="panel panel-list">
             <h2>Open duels</h2>
-            {openDuels.length === 0 && <p className="muted">No open duels right now. Open one above.</p>}
+            {openDuels.length === 0 && <p className="muted">None right now — open one above.</p>}
             <div className="cards">
               {openDuels.map((d) => {
                 const expired = d.acceptDeadline != null && height > d.acceptDeadline;
@@ -1671,9 +1663,9 @@ export default function App() {
 
           {address && (
             <section className="panel panel-list">
-              <h2>My bets</h2>
+              <h2>Active bets</h2>
               {myBets.filter((b) => !betResults[b.id] || betResults[b.id].result === 'pending').length === 0 && (
-                <p className="muted">No active bets right now — settled bets live in My house bets below.</p>
+                <p className="muted">None active right now — settled bets live in Bet history below.</p>
               )}
               <div className="cards">
                 {myBets.filter((b) => !betResults[b.id] || betResults[b.id].result === 'pending').map((b) => (
@@ -1744,8 +1736,8 @@ export default function App() {
           )}
           {address && (
             <section className="panel panel-list">
-              <h2>My house bets</h2>
-              {myBets.length === 0 && <p className="muted">No house bets yet — your settled results will live here.</p>}
+              <h2>Bet history</h2>
+              {myBets.length === 0 && <p className="muted">Nothing settled yet — your results will live here.</p>}
               <div className="cards">
                 {myBets.map((b) => (
                   <BetHistoryCard
@@ -1895,7 +1887,7 @@ export default function App() {
 
       <footer className="footer">
         <div>
-          Tavern Dice Duel on Gno Onyx testnet · Realm{' '}
+          Realm{' '}
           <a
             href="https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3"
             target="_blank"
