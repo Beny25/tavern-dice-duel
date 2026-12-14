@@ -35,6 +35,10 @@ import {
 const STATUS_LABEL = ['Open', 'In reveal', 'Settled'];
 const BET_LABEL = ['Low (2–6)', 'Seven', 'High (8–12)'];
 const BET_MULT = ['2.3×', '5.7×', '2.3×'];
+// House table is closed for now (Vanilla, 14 Des): it opens on mainnet once
+// the keeper is ready; today it is live on testnet only. Flip to true to
+// reopen the betting UI — no other change needed.
+const HOUSE_OPEN = false;
 
 function shortAddr(a) {
   return a ? `${a.slice(0, 8)}…${a.slice(-5)}` : '—';
@@ -1272,7 +1276,7 @@ export default function App() {
             PvP Arena
           </button>
           <button className={tab === 'house' ? 'tab tab-house active' : 'tab tab-house'} onClick={() => setTab('house')}>
-            House Table
+            House Table{!HOUSE_OPEN && <span className="soon-tag">Soon</span>}
           </button>
           <button className={tab === 'history' ? 'tab active' : 'tab'} onClick={() => setTab('history')}>
             History
@@ -1555,12 +1559,21 @@ export default function App() {
       {tab === 'house' && (
         <main>
           <section className="panel hero panel-house">
-            <h1>House Table</h1>
-            <p>
-              Play solo against the tavern bankroll. The house commits its secret before betting
-              opens; your roll derives from both secrets. If the house never reveals, revealed
-              bets win automatically at full payout. House edge ≈ 4.2%, shown in the open.
-            </p>
+            <h1>House Table {!HOUSE_OPEN && <span className="soon-badge">Coming Soon</span>}</h1>
+            {HOUSE_OPEN ? (
+              <p>
+                Play solo against the tavern bankroll. The house commits its secret before betting
+                opens; your roll derives from both secrets. If the house never reveals, revealed
+                bets win automatically at full payout. House edge ≈ 4.2%, shown in the open.
+              </p>
+            ) : (
+              <p>
+                The House Table opens on mainnet once the keeper is ready to guard the table
+                around the clock. It is live on testnet only for now — no rounds are being
+                opened, so there is nothing to bet on here yet. PvP duels and the demo dice
+                are open as usual.
+              </p>
+            )}
             <div className="stats">
               <div><span>Bankroll</span><strong>{house ? `${ugnotToGnot(house.bankroll)} GNOT` : '…'}</strong></div>
               <div><span>Reserved</span><strong>{house ? `${ugnotToGnot(house.reserved)} GNOT` : '…'}</strong></div>
@@ -1577,6 +1590,7 @@ export default function App() {
             </div>
           </section>
 
+          {HOUSE_OPEN && (
           <section className="panel">
             <h2>Place a bet</h2>
             <div className="bet-types">
@@ -1600,6 +1614,7 @@ export default function App() {
             </div>
             {!house?.round && <p className="muted">The keeper opens rounds regularly — check back in a moment.</p>}
           </section>
+          )}
 
           {address && (
             <section className="panel">

@@ -532,6 +532,21 @@ input:focus { outline: 1px solid var(--gold-dim); }
 .panel-house { border-color: rgba(157, 107, 255, .45); }
 .panel-house h1 { color: var(--violet-2); text-shadow: 0 0 18px rgba(157, 107, 255, .35); }
 .panel-house .stats strong { color: var(--violet-2); }
+/* House closed for now: coming-soon badge + tab tag */
+.soon-badge {
+  display: inline-block; vertical-align: middle; margin-left: 10px;
+  font-family: Georgia, 'Times New Roman', serif; font-size: 13px; font-weight: bold;
+  letter-spacing: .08em; text-transform: uppercase; color: #1c0f38;
+  background: linear-gradient(180deg, var(--violet-2), var(--violet));
+  border-radius: 999px; padding: 4px 12px; text-shadow: none;
+  box-shadow: 0 0 14px rgba(157, 107, 255, .45);
+}
+.soon-tag {
+  margin-left: 7px; font-size: 10px; font-weight: bold; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--violet-2);
+  border: 1px solid rgba(157, 107, 255, .55); border-radius: 999px; padding: 1px 7px;
+}
+.tab-house.active .soon-tag { color: #1c0f38; border-color: rgba(28, 15, 56, .5); }
 
 /* Mobile: banner becomes a slim strip so the demo dice enter the first viewport */
 @media (max-width: 640px) {
