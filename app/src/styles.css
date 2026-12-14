@@ -480,3 +480,66 @@ input:focus { outline: 1px solid var(--gold-dim); }
 .intro-actions { justify-content: center; }
 .intro-play { font-size: 18px; padding: 12px 42px; letter-spacing: .08em; }
 .intro-reopen { min-width: 36px; text-align: center; }
+
+/* ---- Premium pass 14 Des: banner violet accent + blackletter display ---- */
+:root {
+  --violet: #9d6bff;
+  --violet-2: #c9a7ff;
+  --violet-deep: #4a2a8a;
+  --font-display: 'Pirata One', Georgia, 'Times New Roman', serif;
+}
+/* Blackletter only for brand, headings and result numbers; body stays Georgia */
+.brand-name { font-family: var(--font-display); font-size: 27px; letter-spacing: .02em; font-weight: normal; }
+.panel h1 { font-family: var(--font-display); font-size: 38px; font-weight: normal; letter-spacing: .02em; }
+.panel h2, .modal h3, .intro-modal h3 {
+  font-family: var(--font-display); font-weight: normal; letter-spacing: .03em;
+}
+.panel h2 { font-size: 25px; }
+.modal h3, .intro-modal h3 { font-size: 27px; }
+.celebration-card h2 { font-family: var(--font-display); font-size: 34px; font-weight: normal; letter-spacing: .03em; }
+.celebration-prize, .dice-sum, .demo-result {
+  font-family: var(--font-display); font-weight: normal; letter-spacing: .03em;
+}
+.celebration-prize { font-size: 36px; }
+.dice-sum { font-size: 21px; }
+.demo-result { font-size: 19px; }
+.duel-id { font-family: var(--font-display); font-size: 20px; letter-spacing: .03em; }
+
+/* Violet = opponent / house, gold = you (same pairing as the banner) */
+.static-die.tone-violet {
+  background: linear-gradient(145deg, #8a5cff, var(--violet-deep));
+  border-color: var(--violet);
+  box-shadow: 0 2px 10px rgba(157, 107, 255, .45);
+}
+.static-die.tone-violet .pip.on { background: #f6efff; box-shadow: 0 0 4px rgba(246, 239, 255, .8); }
+.dice-faces:has(.tone-violet) .dice-sum { color: var(--violet-2); }
+/* Second thrown/resting die glows violet like the banner pair */
+.die-wrap:nth-of-type(2) .dice-face {
+  background: linear-gradient(145deg, #8a5cff, var(--violet-deep));
+  border-color: var(--violet);
+}
+.die-wrap:nth-of-type(2) .pip.on { background: #f6efff; box-shadow: 0 0 4px rgba(246, 239, 255, .8); }
+.settle-ring { border-color: rgba(212, 175, 55, .85); }
+.celebration-vs { color: var(--violet-2); }
+.celebration-card.lose { border-color: var(--violet-deep); }
+.celebration-card.lose h2 { color: var(--violet-2); }
+
+/* House table wears violet accents */
+.tab-house.active {
+  background: linear-gradient(180deg, var(--violet-2), var(--violet));
+  color: #1c0f38;
+}
+.panel-house { border-color: rgba(157, 107, 255, .45); }
+.panel-house h1 { color: var(--violet-2); text-shadow: 0 0 18px rgba(157, 107, 255, .35); }
+.panel-house .stats strong { color: var(--violet-2); }
+
+/* Mobile: banner becomes a slim strip so the demo dice enter the first viewport */
+@media (max-width: 640px) {
+  .hero-banner { margin-top: 14px; border-radius: 12px; }
+  .hero-banner img {
+    height: 92px; object-fit: cover; object-position: center 38%;
+  }
+  .demo-dice { margin-top: 14px; }
+  .brand-name { font-size: 24px; }
+  .panel h1 { font-size: 32px; }
+}

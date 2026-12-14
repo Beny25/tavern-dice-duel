@@ -102,9 +102,9 @@ function Die({ delay }) {
   );
 }
 
-function StaticDie({ value, big }) {
+function StaticDie({ value, big, tone }) {
   return (
-    <span className={big ? 'static-die big' : 'static-die'} aria-label={`Die showing ${value}`}>
+    <span className={`${big ? 'static-die big' : 'static-die'}${tone === 'violet' ? ' tone-violet' : ''}`} aria-label={`Die showing ${value}`}>
       {Array.from({ length: 9 }, (_, i) => (
         <span key={i} className={PIP_MAP[value].includes(i) ? 'pip on' : 'pip'} />
       ))}
@@ -112,12 +112,12 @@ function StaticDie({ value, big }) {
   );
 }
 
-function DiceFaces({ dice, sum, big }) {
+function DiceFaces({ dice, sum, big, tone }) {
   if (!dice) return null;
   return (
     <span className="dice-faces">
-      <StaticDie value={dice[0]} big={big} />
-      <StaticDie value={dice[1]} big={big} />
+      <StaticDie value={dice[0]} big={big} tone={tone} />
+      <StaticDie value={dice[1]} big={big} tone={tone} />
       {sum != null && <span className="dice-sum">= {sum}</span>}
     </span>
   );
@@ -646,7 +646,7 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
             <>
               <DiceFaces dice={myDice} sum={mySum} big />
               <span className="celebration-vs">vs</span>
-              <DiceFaces dice={oppDice} sum={oppSum} big />
+              <DiceFaces dice={oppDice} sum={oppSum} big tone="violet" />
             </>
           ) : (
             <span className="dice-token celebration-token">⚄</span>
@@ -1271,7 +1271,7 @@ export default function App() {
           <button className={tab === 'pvp' ? 'tab active' : 'tab'} onClick={() => setTab('pvp')}>
             PvP Arena
           </button>
-          <button className={tab === 'house' ? 'tab active' : 'tab'} onClick={() => setTab('house')}>
+          <button className={tab === 'house' ? 'tab tab-house active' : 'tab tab-house'} onClick={() => setTab('house')}>
             House Table
           </button>
           <button className={tab === 'history' ? 'tab active' : 'tab'} onClick={() => setTab('history')}>
@@ -1508,10 +1508,10 @@ export default function App() {
                       {d.status === 2 && duelResults[d.id]?.diceC && (
                         <div className="duel-dice-line">
                           <span>{iAmC ? 'You' : 'Opponent'}</span>
-                          <DiceFaces dice={duelResults[d.id].diceC} sum={duelResults[d.id].sumC} />
+                          <DiceFaces dice={duelResults[d.id].diceC} sum={duelResults[d.id].sumC} tone={iAmC ? undefined : 'violet'} />
                           <span className="celebration-vs">vs</span>
                           <span>{iAmC ? 'Opponent' : 'You'}</span>
-                          <DiceFaces dice={duelResults[d.id].diceO} sum={duelResults[d.id].sumO} />
+                          <DiceFaces dice={duelResults[d.id].diceO} sum={duelResults[d.id].sumO} tone={iAmC ? 'violet' : undefined} />
                         </div>
                       )}
                       {d.status === 2 && verified[`duel:${d.id}`] && (
@@ -1554,7 +1554,7 @@ export default function App() {
 
       {tab === 'house' && (
         <main>
-          <section className="panel hero">
+          <section className="panel hero panel-house">
             <h1>House Table</h1>
             <p>
               Play solo against the tavern bankroll. The house commits its secret before betting
@@ -1798,7 +1798,7 @@ export default function App() {
                     <div className="duel-dice-line">
                       <DiceFaces dice={duelResults[d.id].diceC} sum={duelResults[d.id].sumC} />
                       <span className="celebration-vs">vs</span>
-                      <DiceFaces dice={duelResults[d.id].diceO} sum={duelResults[d.id].sumO} />
+                      <DiceFaces dice={duelResults[d.id].diceO} sum={duelResults[d.id].sumO} tone="violet" />
                     </div>
                   )}
                   {verified[`duel:${d.id}`] && <p className="verified-badge">✓ Verified locally</p>}
