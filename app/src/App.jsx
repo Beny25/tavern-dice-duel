@@ -167,7 +167,7 @@ const DiceFaces = memo(function DiceFaces({ dice, sum, big, tone }) {
     <span className="dice-faces">
       <StaticDie value={dice[0]} big={big} tone={tone} />
       <StaticDie value={dice[1]} big={big} tone={tone} />
-      {sum != null && <span className="dice-sum">= {sum}</span>}
+      {sum != null && <span className="dice-sum pop">= {sum}</span>}
     </span>
   );
 });
@@ -214,6 +214,7 @@ function DiceStage({ mode, values, duration = 1150, onSettled }) {
   const settledRef = useRef(onSettled);
   settledRef.current = onSettled;
   const [rings, setRings] = useState([]);
+  const [sparks, setSparks] = useState([]);
   const valuesKey = values ? values.join(',') : '';
 
   useEffect(() => {
@@ -250,6 +251,19 @@ function DiceStage({ mode, values, duration = 1150, onSettled }) {
       const id = `${Date.now()}-${Math.random()}`;
       setRings((r) => [...r.slice(-3), { id, cx, cy }]);
       ringTimers.push(setTimeout(() => setRings((r) => r.filter((x) => x.id !== id)), 650));
+      // Golden spark burst where the die lands.
+      const burst = Array.from({ length: 10 }, (_, k) => ({
+        id: `${id}-${k}`,
+        cx,
+        cy,
+        dx: Math.cos((k / 10) * Math.PI * 2) * (26 + Math.random() * 22),
+        dy: -Math.abs(Math.sin((k / 10) * Math.PI * 2)) * (18 + Math.random() * 20) - 6,
+        violet: cx > W / 2,
+      }));
+      setSparks((s) => [...s.slice(-10), ...burst]);
+      ringTimers.push(setTimeout(() => {
+        setSparks((s) => s.filter((x) => !burst.some((b) => b.id === x.id)));
+      }, 750));
     }
 
     function runCycle(cycleStart) {
@@ -263,6 +277,7 @@ function DiceStage({ mode, values, duration = 1150, onSettled }) {
         d.spinY = d.dirY * 360 * d.turnsY + d.fy;
         d.lastBounce = -1;
         d.done = false;
+        wrapRefs.current[d.i]?.classList.remove('landed');
         if (mode === 'loop') {
           d.endX = clampX(W / 2 + (d.i === 0 ? -S - 12 : 12) + (Math.random() * 16 - 8));
         }
@@ -295,6 +310,7 @@ function DiceStage({ mode, values, duration = 1150, onSettled }) {
                 shadow.style.bottom = '-10px';
               }
               if (mode === 'settle') {
+                wrap.classList.add('landed');
                 spawnRing(d.endX + S / 2, d.endY + S + 4);
                 playDiceClack(0.85);
               }
@@ -375,6 +391,13 @@ function DiceStage({ mode, values, duration = 1150, onSettled }) {
       {rings.map((r) => (
         <span key={r.id} className="settle-ring" style={{ left: r.cx, top: r.cy }} />
       ))}
+      {sparks.map((s) => (
+        <span
+          key={s.id}
+          className={`land-spark${s.violet ? ' violet' : ''}`}
+          style={{ left: s.cx, top: s.cy, '--dx': `${s.dx}px`, '--dy': `${s.dy}px` }}
+        />
+      ))}
     </div>
   );
 }
@@ -402,7 +425,7 @@ function RestingDice({ dice, sum }) {
           </span>
         ))}
       </span>
-      {sum != null && <span className="dice-sum">= {sum}</span>}
+      {sum != null && <span className="dice-sum pop">= {sum}</span>}
     </span>
   );
 }
@@ -492,7 +515,11 @@ function DemoDice() {
           <DiceIcon size={19} /> {isRolling ? t('Throwing…') : roll ? t('Throw again (demo)') : t('Throw the dice (demo)')}
         </button>
       </div>
-      <div className="demo-stage-wrap">
+      <div
+        className="demo-stage-wrap demo-tappable"
+        onClick={() => { if (!isRolling) throwDice(); }}
+        title={t('Throw the dice (demo)')}
+      >
         {roll && !reduced ? (
           <DiceStage
             key={roll.id}
@@ -507,10 +534,17 @@ function DemoDice() {
           </div>
         ) : (
           <div className="dice-stage demo-placeholder" aria-hidden="true">
-            <span className="dice-token"><DiceIcon size={27} /></span>
+            <span className="demo-idle-dice">
+              <RestingDice dice={[6, 5]} sum={null} />
+            </span>
           </div>
         )}
-        <div className="demo-result" role="status" aria-live="polite">
+        <div
+          key={roll && !isRolling ? roll.id : 'idle'}
+          className={`demo-result${roll && !isRolling ? ' pop' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
           {isRolling
             ? t('Rolling…')
             : roll
