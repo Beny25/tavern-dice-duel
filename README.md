@@ -25,8 +25,11 @@ the **Gnome Tavern Hackathon** (deadline 18 Dec 2026).
   `gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3`
   — [open on gnoweb](https://gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3).
   **PvP duels are live on mainnet with real GNOT.** The House Table
-  is live on testnet only and **coming soon on mainnet**, once the
-  keeper is ready to guard the table around the clock.
+  is live on testnet only and **coming soon on mainnet**. Honest
+  reason: a mainnet house needs a real GNOT bankroll big enough to
+  pay every winner plus a reliable keeper guarding the table around
+  the clock — and the builder's pockets are currently lighter than
+  the dice. The code is ready; the bankroll is still saving up.
 - Realm v3 on Onyx testnet (`onyx-1`), deployed at height 1672488:
   same path —
   [open on gnoweb](https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3).
