@@ -1086,7 +1086,19 @@ export default function App() {
   // pending, the card shows a confirming state instead of the reveal
   // button; cleared when the chain shows my reveal / settlement, or
   // when verification times out (button returns with an honest toast).
-  const [pendingReveals, setPendingReveals] = useState({});
+  const [pendingReveals, setPendingReveals] = useState(() => {
+    // Restore in-flight reveals across a refresh (max 3 minutes old)
+    // so the button does not reappear while the tx may still land.
+    try {
+      const saved = JSON.parse(localStorage.getItem('tdd-pending-reveals') || '{}');
+      const now = Date.now();
+      return Object.fromEntries(
+        Object.entries(saved).filter(([, ts]) => now - ts < 180000),
+      );
+    } catch {
+      return {};
+    }
+  });
   const [showGetGnot, setShowGetGnot] = useState(false);
   const [showIntro, setShowIntro] = useState(
     () => typeof window !== 'undefined' && !localStorage.getItem(INTRO_KEY),
@@ -1126,11 +1138,20 @@ export default function App() {
   const isMobile = useIsMobile();
   const toastId = useRef(0);
 
-  const toast = useCallback((kind, text) => {
+  const toast = useCallback((kind, text, duration = 9000) => {
     const id = ++toastId.current;
     setToasts((t) => [...t, { id, kind, text }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 9000);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), duration);
   }, []);
+
+  // Persist pending reveals; drop entries the chain has caught up
+  // with (my reveal visible or duel settled) so a restored entry
+  // never hides the button after the fact.
+  useEffect(() => {
+    try {
+      localStorage.setItem('tdd-pending-reveals', JSON.stringify(pendingReveals));
+    } catch { /* storage unavailable */ }
+  }, [pendingReveals]);
 
   const refresh = useCallback(async () => {
     const slowTimer = setTimeout(() => setRpcStatus('slow'), 5000);
@@ -1329,7 +1350,7 @@ export default function App() {
       await refresh();
       return res;
     } catch (e) {
-      toast('error', t('{label} failed: {msg}', { label, msg: e.message }));
+      toast('error', t('{label} failed: {msg}', { label, msg: e.message }), opts.errorDuration);
       return null;
     } finally {
       setBusy(false);
@@ -1491,7 +1512,7 @@ export default function App() {
     const res = await runTx(
       t('Reveal duel #{id}', { id: duel.id }),
       () => callRealm({ from: address, func: 'Reveal', args: [duel.id, secret] }),
-      { quietSuccess: true },
+      { quietSuccess: true, errorDuration: 20000 },
     );
     setRolling((r) => ({ ...r, [key]: false }));
     if (!res) return;
@@ -1501,7 +1522,7 @@ export default function App() {
     // fails or lags, which used to leave the reveal button showing
     // with no explanation. While verifying, the card hides the
     // button and shows a confirming state.
-    setPendingReveals((p) => ({ ...p, [duel.id]: true }));
+    setPendingReveals((p) => ({ ...p, [duel.id]: Date.now() }));
     const iAmC = duel.challenger === address;
     let landed = false;
     for (let i = 0; i < 12 && !landed; i += 1) {
@@ -1525,6 +1546,7 @@ export default function App() {
       toast(
         'error',
         t('Reveal for duel #{id} was sent but is not on-chain yet — if the button is still there, reveal again.', { id: duel.id }),
+        20000,
       );
     }
   }

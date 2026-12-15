@@ -548,6 +548,18 @@ export async function callRealm({ from, func, args = [], send = '', gasWanted = 
   // Extract return value text if present (Adena returns deliver data in varying shapes).
   let retText = '';
   const deliver = data.deliver_tx || data.deliverTx || {};
+  // A broadcast can resolve while delivery itself failed on-chain
+  // (e.g. a reveal that never landed). Surface that as an error
+  // instead of letting the caller claim success.
+  const deliverError =
+    deliver.error || deliver.Error || data.error || data.Error || '';
+  if (deliverError) {
+    throw new Error(
+      typeof deliverError === 'string'
+        ? deliverError
+        : deliverError.message || 'Transaction failed on-chain',
+    );
+  }
   const rawData = deliver.data || deliver.Data || data.data;
   if (typeof rawData === 'string' && rawData) {
     try {
