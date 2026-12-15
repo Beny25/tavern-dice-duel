@@ -17,8 +17,9 @@ the **Gnome Tavern Hackathon** (deadline 18 Dec 2026).
 
 - Web app: https://tavern-dice-duel.vercel.app
   (mirror: https://beny25.github.io/tavern-dice-duel)
-- Demo video (69s, real on-chain duels + house win with tx-hash proof):
-  https://youtu.be/rahBHf0Tqcc
+- Demo video (mainnet PvP, 59s): https://youtu.be/zkUO8Qx44Pw
+  (earlier testnet demo with house win + tx-hash proof:
+  https://youtu.be/rahBHf0Tqcc)
 - Builder on X: [@alidepok1](https://x.com/alidepok1)
 - Realm v3 on **mainnet** (`gnoland-1`):
   `gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3`
@@ -77,14 +78,37 @@ per side in each duel, so the winner payout is 198,000 ugnot
 | #1 | 4+2 = 6 | 1+3 = 4 | challenger `g1ttq0ldjr6lulrvy5gg96xpfkchjcetztnlnhqh` | 198,000 ugnot | open `j2hVbL9jxjyum3aupoqY4o003StS1e6dqIS/4jCrM2g=`, reveal `wYt5w+oPJpY9NLOIGrvShtzR/HS45ecOiAPKpNggXl8=` |
 | #2 | 5+4 = 9 | 1+6 = 7 | challenger `g1954qsvvtdpqlz6zkmg7xzg6s2gn6dqst233sua` | 198,000 ugnot | opponent reveal `PNo/vRh2ynTHOSLJgtnmAr2FBimlPUW6IwC84jOIeow=` |
 | #3 | 6+4 = 10 | 4+2 = 6 | challenger `g1954qsvvtdpqlz6zkmg7xzg6s2gn6dqst233sua` | 198,000 ugnot | accept `HtLPuFZkBkuT9csCXPr7zBta4RXMGFMBWMY/NgWzfr0=`, opponent reveal `+K4jGL7ICH1Y81AkBLoY9CCy2KZOmv90IEcTJT/H7d8=` |
+| #4 | 4+5 = 9 | 3+5 = 8 | challenger `g1ttq0ldjr6lulrvy5gg96xpfkchjcetztnlnhqh` | 198,000 ugnot | open `yQfj08VRlu3rTQ5QLDriNhXefXYR7h+ex/CYs6a3d94=`, reveal `z76OzwbTApJ0Ml5BIA+p1/ZaeH6Kr7bkALPqJz4RHOI=` |
+| #5 | 3+2 = 5 | 3+6 = 9 | opponent `g1ttq0ldjr6lulrvy5gg96xpfkchjcetztnlnhqh` | 198,000 ugnot | accept `rD2qVk8NqHyvH4DNyfwRuNwt86cVP501xld5tUGNCs8=`, reveal `CUrF9+4mUrn+eS1p9k0vvwbSta9fnfClbXIBV8JngfY=` |
+| #6 | 4+1 = 5 | 5+5 = 10 | opponent `g1ttq0ldjr6lulrvy5gg96xpfkchjcetztnlnhqh` | 198,000 ugnot | accept `ZBi+ExoZHynag8FA9WdGna1ka4PVYQLLMGizzwL7VPs=`, reveal `0cpcoErqgavYEXbfN6SOl7/jG0c5qmtgDSJjK/Jz71Y=` |
+| #7 | 2+3 = 5 | 1+2 = 3 | challenger `g1954qsvvtdpqlz6zkmg7xzg6s2gn6dqst233sua` | 198,000 ugnot | accept `4slXPaeJWnHDgi1zjLHENOjrzJg67h1Mc1wePqwe8EU=`, reveal `1fDdrmF0UCghkbnt2Xh9Ot0jqxCAeQJCvAiamXYo5yA=` |
+
+That is **7 mainnet PvP duels settled** so far, fee jar 14,000 ugnot
+(7 × 2,000, the transparent 1% of each pot) — the realm page always
+shows the live count. These are own-wallet tests between the builder
+and the tavern guard wallet, said plainly.
 
 ## Latest UI touches
 
 - The demo dice panel hides itself once a wallet is connected, so
   the table stays clean for real play.
 - Winning a duel celebrates properly: the dice land and the result
-  shows first, then confetti and clapping hands join in. The result
-  panel never auto-closes — you dismiss it yourself.
+  shows first, then confetti and clapping hands join in. Losing gets
+  its own error buzz and shake, a tie its own handshake animation.
+  The result panel never auto-closes — you dismiss it yourself.
+- **Rematch / New Game** — one tap from the result popup: same-stake
+  rematch (a fresh public open duel; the realm does not lock the same
+  opponent) or a clean new-duel form.
+- **Daily Quests** — play a duel, win a duel, rematch once; progress
+  resets at local midnight (UI only, stored locally, no token prize).
+- **Tavern music** — built-in WebAudio tavern loop with a volume
+  slider (no audio files, no copyright issues).
+- **ID / EN** — full Indonesian/English toggle, remembered per visitor.
+- **Light on phones** — compressed banner/logo, split JS bundles,
+  chain polling pauses on hidden tabs.
+- **Duel guard** — an always-on watcher accepts small open mainnet
+  duels (≤0.1 GNOT) and reveals automatically, so the tavern is
+  rarely empty.
 
 ## Modes
 
@@ -488,13 +512,17 @@ gno fmt -w .
 
 ## Deployment
 
-Status: **realm v3 live on Onyx testnet** (deploy height 1672488).
-Realm:
+Status: **realm v3 live on Gno.land mainnet (`gnoland-1`, since
+15 Dec 2026) and on Onyx testnet** (testnet deploy height 1672488) —
+both deployments stay active, as the hackathon requires. Realm:
 `gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3` —
-[open on gnoweb](https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3).
-Its bankroll stands at 10,000,000 ugnot (funded at migration and
-topped up the same day), and the realm page shows the live figure
-either way. One honest deployment note: Onyx currently runs
+[open mainnet on gnoweb](https://gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3),
+[open Onyx testnet on gnoweb](https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3).
+PvP duels settle on mainnet with real GNOT (see "Mainnet proof"
+above); the House Table is live on testnet and coming soon on
+mainnet. The testnet bankroll stands at 10,000,000 ugnot (funded at
+migration and topped up the same day), and the realm pages show the
+live figures either way. One honest deployment note: Onyx currently runs
 an inert submission mode for `addpkg` — a deployment transaction
 parks until the chain operator enables it, so a deploy height marks
 when the parked submission was activated, not merely when it was

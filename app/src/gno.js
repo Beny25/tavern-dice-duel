@@ -6,7 +6,8 @@ export const REALM_PATH =
   'gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3';
 export const CHAIN_ID = 'gnoland-1';
 export const RPC_URL = 'https://rpc.gno.land:443';
-export const EXPLORER_TX = 'https://gno.land/transactions/details?txhash=';
+export const EXPLORER_TX = 'https://gnoscan.io/transactions/details?txhash=';
+export const explorerTxUrl = (hash) => EXPLORER_TX + encodeURIComponent(hash);
 
 // Network the app points at. Mainnet integration: change NETWORK to
 // 'mainnet' together with CHAIN_ID / RPC_URL / EXPLORER_TX above.
