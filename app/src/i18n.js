@@ -222,6 +222,16 @@ const ID = {
     'RPC kadang lambat atau macet — kalau loading menggantung, refresh sebentar lagi. Duel settle on-chain, jadi stake kamu tetap aman.',
   'Reading the chain…': 'Membaca chain…',
 
+  // Daily quests
+  'Daily Quests': 'Quest Harian',
+  '{done}/{total} done · resets at midnight': '{done}/{total} selesai · reset tengah malam',
+  'Play 1 duel': 'Main 1 duel',
+  'Win 1 duel': 'Menang 1 duel',
+  'Rematch 1 time': 'Rematch 1 kali',
+  Done: 'Selesai',
+  'Just for fun — no token rewards, progress is saved in this browser.':
+    'Buat seru-seruan aja — tanpa hadiah token, progres tersimpan di browser ini.',
+
   // PvP
   'PvP Dice Duel': 'Duel Dadu PvP',
   'Both duelists escrow GNOT and commit a secret hash. After both reveal, the dice derive from both secrets — higher two-dice sum takes the pot minus a 1% tavern fee. Ties refund. Never reveal, and your opponent claims the pot.':

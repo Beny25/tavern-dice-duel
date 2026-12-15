@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { getMusicVolume, isMusicPlaying, isSoundEnabled, playDiceClack, playErrorBuzz, playIntroJingle, playTie, playWin, setMusicVolume, setSoundEnabled, startMusic, startWaitingRattle, stopIntroJingle, stopMusic, stopWaitingRattle, unlockAudio } from './sound.js';
 import { getInitialLang, saveLang, setCurrentLang, t } from './i18n.js';
+import { DAILY_QUESTS, loadQuests, recordRematch, recordSettledDuel } from './quests.js';
 import {
   adenaAvailable,
   betCommitment,
@@ -1036,6 +1037,47 @@ function IntroCarousel({ onClose }) {
   );
 }
 
+// ---- Daily quest panel (UI only; resets at local midnight) ----
+function DailyQuestPanel({ quests }) {
+  const doneCount = DAILY_QUESTS.filter(
+    (q) => (quests.counts[q.id] || 0) >= q.target,
+  ).length;
+  return (
+    <section className="panel panel-list quest-panel" aria-label={t('Daily Quests')}>
+      <div className="quest-head">
+        <h2>{t('Daily Quests')}</h2>
+        <span className="quest-summary">
+          {t('{done}/{total} done · resets at midnight', {
+            done: doneCount,
+            total: DAILY_QUESTS.length,
+          })}
+        </span>
+      </div>
+      <ul className="quest-list">
+        {DAILY_QUESTS.map((q) => {
+          const progress = Math.min(quests.counts[q.id] || 0, q.target);
+          const done = progress >= q.target;
+          return (
+            <li key={q.id} className={done ? 'quest-item done' : 'quest-item'}>
+              <span className="quest-check" aria-hidden="true">{done ? '✓' : '○'}</span>
+              <span className="quest-label">{t(q.label)}</span>
+              <span className="quest-bar" aria-hidden="true">
+                <span style={{ width: `${(progress / q.target) * 100}%` }} />
+              </span>
+              <span className="quest-progress">
+                {done ? t('Done') : `${progress}/${q.target}`}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="muted quest-note">
+        {t('Just for fun — no token rewards, progress is saved in this browser.')}
+      </p>
+    </section>
+  );
+}
+
 export default function App() {
   const [tab, setTab] = useState('pvp');
   const [address, setAddress] = useState('');
@@ -1095,6 +1137,7 @@ export default function App() {
   const [lang, setLang] = useState(() => getInitialLang());
   setCurrentLang(lang);
   const [musicVol, setMusicVol] = useState(() => getMusicVolume());
+  const [quests, setQuests] = useState(() => loadQuests());
   const isMobile = useIsMobile();
   const toastId = useRef(0);
 
@@ -1307,6 +1350,10 @@ export default function App() {
       (d) => d.status === 2 && (duelResults[d.id] || d.winner) && !seen.includes(d.id),
     );
     if (fresh) {
+      // Daily quests: count this settled duel once (play, plus win
+      // when the winner is me). Counted ids persist, so refreshes
+      // and popup replays never double-count.
+      setQuests(recordSettledDuel(fresh.id, fresh.winner === address));
       // Mark seen only when the player closes the popup (see onClose),
       // so a refresh mid-popup never swallows the result animation.
       setCelebration(fresh);
@@ -1345,6 +1392,7 @@ export default function App() {
     if (!address) return toast('error', t('Connect your Adena wallet first.'));
     if (busy || backup) return toast('error', t('Wait for the current transaction first.'));
     const opponent = duel.challenger === address ? duel.opponent : duel.challenger;
+    setQuests(recordRematch());
     closeCelebration();
     setTab('pvp');
     setStakeInput(ugnotToGnot(duel.stake));
@@ -1659,6 +1707,8 @@ export default function App() {
               <button className="btn gold" onClick={() => createDuel()} disabled={busy || !!backup || !address || isMobile}>{t('Open a duel')}</button>
             </div>
           </section>
+
+          <DailyQuestPanel quests={quests} />
 
           <section className="panel panel-list">
             <h2>{t('Open duels')}</h2>
