@@ -847,7 +847,7 @@ const INTRO_STEPS = [
   },
   {
     title: 'Ready?',
-    body: 'Connect the Adena wallet on desktop, back up your secret when prompted, and roll. This is a testnet game — GNOT is free from the faucet and has no monetary value.',
+    body: 'Connect the Adena wallet on desktop, back up your secret when prompted, and roll. PvP duels run on Gno.land mainnet with real GNOT; the House Table is coming soon on mainnet.',
   },
 ];
 
@@ -929,11 +929,12 @@ export default function App() {
   const [betStake, setBetStake] = useState('0.1');
   const [betPayout, setBetPayout] = useState(null);
   const [loading, setLoading] = useState(true);
-  // Onyx testnet RPC health for the status banner: 'ok' | 'slow' | 'error'.
+  // Mainnet RPC health for the status banner: 'ok' | 'slow' | 'error'.
   // Slow = a chain refresh has been in flight over 5s; error = last
   // refresh failed. The game itself settles on-chain either way.
   const [rpcStatus, setRpcStatus] = useState('ok');
   const [rolling, setRolling] = useState({});
+  const [showGetGnot, setShowGetGnot] = useState(false);
   const [showIntro, setShowIntro] = useState(
     () => typeof window !== 'undefined' && !localStorage.getItem(INTRO_KEY),
   );
@@ -1358,17 +1359,15 @@ export default function App() {
           </button>
         </nav>
         <div className="wallet">
-          <span className="net-badge">Onyx Testnet · #{height || '…'}</span>
+          <span className="net-badge">Gno.land Mainnet · #{height || '…'}</span>
           {isMobile && <span className="ro-badge">Mobile · Read-only</span>}
-          <a
+          <button
             className="btn ghost faucet-btn"
-            href="https://faucet.gno.land/"
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Official Gno.land faucet for Onyx Testnet GNOT. Testnet GNOT has no real monetary value."
+            onClick={() => setShowGetGnot(true)}
+            title="How to buy GNOT on an exchange and withdraw it to your Adena wallet."
           >
-            Get Testnet GNOT
-          </a>
+            Get GNOT
+          </button>
           {address ? (
             <div className="wallet-info">
               <span className="addr">{shortAddr(address)}</span>
@@ -1408,10 +1407,10 @@ export default function App() {
               <span className="rpc-ticker-text" key={i} aria-hidden={i === 1 || undefined}>
                 <strong>
                   {rpcStatus === 'error'
-                    ? 'Onyx testnet RPC is not responding right now.'
-                    : 'Onyx testnet RPC is slow right now.'}
+                    ? 'Mainnet RPC is not responding right now.'
+                    : 'Mainnet RPC is slow right now.'}
                 </strong>{' '}
-                The testnet RPC can be slow or stuck sometimes — if loading hangs, refresh in a
+                The RPC can be slow or stuck sometimes — if loading hangs, refresh in a
                 bit. Duels settle on-chain, so your stakes stay safe either way.
                 {'  ·  '}
               </span>
@@ -1758,10 +1757,10 @@ export default function App() {
           <section className="panel panel-action hero">
             <h1>How Tavern Dice Duel works</h1>
             <p>
-              Tavern Dice Duel is a provably fair dice game on the Gno Onyx testnet. Every stake
+              Tavern Dice Duel is a provably fair dice game on Gno.land mainnet. Every stake
               is escrowed by the on-chain realm — no operator holds your funds, and every roll
-              can be verified by anyone on gnoweb. Testnet GNOT has no monetary value; grab
-              some from the official faucet and play for free.
+              can be verified by anyone on gnoweb. PvP duels use real GNOT; the House Table
+              is live on testnet only and coming soon on mainnet.
             </p>
           </section>
 
@@ -1827,7 +1826,7 @@ export default function App() {
               <li>Your secret is generated locally and stored only in your browser — back it up.</li>
               <li>Every duel, bet, and payout is public on-chain and verifiable on gnoweb.</li>
               <li>After a duel settles, the app shows both dice pairs and recomputes them locally from the two revealed secrets — look for the “Verified locally” badge.</li>
-              <li>This is a testnet game: GNOT here has no real monetary value.</li>
+              <li>PvP duels run on mainnet with real GNOT — only stake what you can afford to lose. The House Table is coming soon on mainnet.</li>
             </ul>
           </section>
         </main>
@@ -1889,16 +1888,16 @@ export default function App() {
         <div>
           Realm{' '}
           <a
-            href="https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3"
+            href="https://gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3"
             target="_blank"
             rel="noopener noreferrer"
           >
             gno.land/r/g1x65…y3vk/taverndice3
           </a>{' '}
-          · Deployed at block 1672488 · Testnet GNOT has no monetary value.
+          · PvP live on mainnet with real GNOT · House Table coming soon on mainnet.
         </div>
         <div className="footer-rpc-note">
-          Note: the Onyx testnet RPC can be slow or stuck sometimes — if loading hangs, refresh
+          Note: the mainnet RPC can be slow or stuck sometimes — if loading hangs, refresh
           in a bit. Duels settle on-chain.
         </div>
         <div className="footer-links">
@@ -1918,9 +1917,9 @@ export default function App() {
             Any problem?
           </a>
           <span aria-hidden="true">·</span>
-          <a href="https://faucet.gno.land/" target="_blank" rel="noopener noreferrer">
-            Testnet faucet
-          </a>
+          <button className="footer-link-btn" onClick={() => setShowGetGnot(true)}>
+            Get GNOT
+          </button>
         </div>
       </footer>
 
@@ -1941,6 +1940,29 @@ export default function App() {
             setShowIntro(false);
           }}
         />
+      )}
+
+
+      {showGetGnot && (
+        <div className="modal-backdrop" onClick={() => setShowGetGnot(false)}>
+          <div className="modal" role="dialog" aria-label="Get GNOT" onClick={(e) => e.stopPropagation()}>
+            <h3>Get GNOT</h3>
+            <p>
+              PvP duels run on Gno.land mainnet with real GNOT. There is no mainnet faucet —
+              buy GNOT on an exchange, then withdraw it to your Adena wallet.
+            </p>
+            <ol className="steps">
+              <li>Buy GNOT on an exchange that lists it, for example HTX, MEXC, or KuCoin.</li>
+              <li>Install the Adena wallet extension and copy your Gno.land (g1…) address.</li>
+              <li>Withdraw GNOT from the exchange to that address on the Gno.land network.</li>
+              <li>Double-check the address before confirming — withdrawals cannot be reversed. Withdrawing to your own wallet needs no memo or tag; a memo is only for deposits into an exchange.</li>
+              <li>Wait for the withdrawal to land, connect Adena here, and open a duel.</li>
+            </ol>
+            <div className="modal-actions">
+              <button className="btn gold" onClick={() => setShowGetGnot(false)}>Got it</button>
+            </div>
+          </div>
+        </div>
       )}
 
       {backup && (

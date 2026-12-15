@@ -13,20 +13,30 @@ not your opponent, not the house, not us — can bend a roll after the
 stakes are down. We are humble in words, serious in code. Built for
 the **Gnome Tavern Hackathon** (deadline 18 Dec 2026).
 
-**Try it now (testnet, free):**
+**Live on Gno.land mainnet:**
 
 - Web app: https://tavern-dice-duel.vercel.app
   (mirror: https://beny25.github.io/tavern-dice-duel)
 - Demo video (69s, real on-chain duels + house win with tx-hash proof):
   https://youtu.be/rahBHf0Tqcc
 - Builder on X: [@alidepok1](https://x.com/alidepok1)
-- Realm v3 on Onyx testnet (`onyx-1`), deployed at height 1672488:
+- Realm v3 on **mainnet** (`gnoland-1`):
   `gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3`
-  — [open on gnoweb](https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3)
-- Bankroll: 10,000,000 ugnot (funded at migration and topped up
-  the same day; the realm page always shows the live figure). The
-  faucet pays 100 GNOT per wallet, so a judge can sit down and play
-  in a minute.
+  — [open on gnoweb](https://gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3).
+  **PvP duels are live on mainnet with real GNOT.** The House Table
+  is live on testnet only and **coming soon on mainnet**, once the
+  keeper is ready to guard the table around the clock.
+- Realm v3 on Onyx testnet (`onyx-1`), deployed at height 1672488:
+  same path —
+  [open on gnoweb](https://onyx.testnets.gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3).
+  Testnet bankroll: 10,000,000 ugnot (the realm page always shows
+  the live figure). The faucet pays 100 testnet GNOT per wallet.
+- **Getting GNOT for mainnet:** there is no mainnet faucet. Buy GNOT
+  on an exchange that lists it (for example HTX, MEXC, or KuCoin),
+  then withdraw it to your Adena wallet address on the Gno.land
+  network. Double-check the address — withdrawals cannot be
+  reversed. Withdrawing to your own wallet needs no memo or tag;
+  a memo is only for deposits into an exchange.
 - Lineage, briefly: v1 built the commit-reveal core, v2 added the
   accept-window expiry refund and pre-reveal commitment getters, and
   v3 makes every settled result verifiable in one call (see
@@ -35,11 +45,13 @@ the **Gnome Tavern Hackathon** (deadline 18 Dec 2026).
 
 ## Quick start for judges
 
-1. Open the web app, connect Adena, claim faucet GNOT.
+1. Open the web app and connect Adena on mainnet. Need GNOT? The
+   app's **Get GNOT** button walks through buying on an exchange
+   and withdrawing to your wallet.
 2. **PvP:** open a duel, share the link, your opponent accepts, both
    reveal — higher two-dice sum takes the pot.
-3. **Solo:** bet on the house table (Low / Seven / High), then reveal
-   your secret after betting closes.
+3. **Solo:** the house table (Low / Seven / High) is live on
+   testnet and coming soon on mainnet.
 4. **Verify:** every stake, reveal, and payout is on-chain; the realm
    page (`Render`) shows open duels, the fee jar, bankroll, and
    statistics. After a duel or bet settles, the app shows the real

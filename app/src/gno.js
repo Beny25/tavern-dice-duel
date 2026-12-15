@@ -1,16 +1,16 @@
-// Gno/Onyx integration for Tavern Dice Duel.
+// Gno mainnet integration for Tavern Dice Duel.
 // Reads go through vm/qeval over JSON-RPC (via /api/rpc proxy on Vercel,
 // vite proxy in dev). Writes go through the Adena extension.
 
 export const REALM_PATH =
   'gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3';
-export const CHAIN_ID = 'onyx-1';
-export const RPC_URL = 'https://rpc.onyx.testnets.gno.land:443';
-export const EXPLORER_TX = 'https://onyx.testnets.gno.land/transactions/details?txhash=';
+export const CHAIN_ID = 'gnoland-1';
+export const RPC_URL = 'https://rpc.gno.land:443';
+export const EXPLORER_TX = 'https://gno.land/transactions/details?txhash=';
 
 // Network the app points at. Mainnet integration: change NETWORK to
 // 'mainnet' together with CHAIN_ID / RPC_URL / EXPLORER_TX above.
-export const NETWORK = 'testnet'; // 'testnet' (Onyx) | 'mainnet'
+export const NETWORK = 'mainnet'; // 'testnet' (Onyx) | 'mainnet'
 // House Table is live on testnet. On mainnet it stays Coming Soon until
 // the keeper is ready to guard the table 24/7 (Vanilla, 14 Des) — so
 // flipping NETWORK to 'mainnet' automatically closes the house UI while

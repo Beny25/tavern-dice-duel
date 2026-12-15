@@ -1,4 +1,4 @@
-// Vercel serverless proxy: forwards JSON-RPC to the Onyx RPC endpoint
+// Vercel serverless proxy: forwards JSON-RPC to the mainnet RPC endpoint
 // so the browser never hits CORS limits.
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -6,7 +6,7 @@ export default async function handler(req, res) {
     return;
   }
   try {
-    const upstream = await fetch('https://rpc.onyx.testnets.gno.land:443', {
+    const upstream = await fetch('https://rpc.gno.land:443', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(req.body),
