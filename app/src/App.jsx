@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isSoundEnabled, playDiceClack, playIntroJingle, playLose, playWin, setSoundEnabled, startWaitingRattle, stopIntroJingle, stopWaitingRattle, unlockAudio } from './sound.js';
+import { isSoundEnabled, playDiceClack, playErrorBuzz, playIntroJingle, playTie, playWin, setSoundEnabled, startWaitingRattle, stopIntroJingle, stopWaitingRattle, unlockAudio } from './sound.js';
 import {
   adenaAvailable,
   betCommitment,
@@ -647,13 +647,13 @@ function usePrefersReducedMotion() {
 // spread) so re-renders never restart the fall. Rendered only on a win
 // and never under prefers-reduced-motion (checked by the caller).
 const CONFETTI_COLORS = ['#d4af37', '#f3d27a', '#8b7cf0', '#f5ead2', '#c8553d', '#7fb069'];
-const CONFETTI = Array.from({ length: 64 }, (_, i) => ({
+const CONFETTI = Array.from({ length: 96 }, (_, i) => ({
   left: (i * 37 + 11) % 100,
   delay: ((i * 29) % 40) / 20,
   duration: 2.6 + ((i * 17) % 16) / 10,
   drift: ((i * 23) % 81) - 40,
   spin: 360 + ((i * 53) % 540),
-  size: 6 + ((i * 7) % 6),
+  size: 9 + ((i * 7) % 8),
   round: i % 3 === 0,
   color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
 }));
@@ -713,6 +713,23 @@ function ClappingHands() {
   );
 }
 
+
+// ---- Tie: balanced dice + handshake (neutral, not win/lose) ----
+function TieHandshake() {
+  return (
+    <div className="tie-fx" aria-hidden="true">
+      <span className="tie-die left"><DiceIcon size={34} /></span>
+      <svg className="tie-hands" viewBox="0 0 96 48" width="92" height="46" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" focusable="false">
+        <path d="M6 14l22 12 10-6 10 6 22-12" />
+        <path d="M28 26l-6 10a5 5 0 0 0 8 6l8-6 8 6a5 5 0 0 0 8-6l-6-10" />
+        <path d="M38 36l4 4M48 38v5M58 36l-4 4" />
+      </svg>
+      <span className="tie-die right"><DiceIcon size={34} /></span>
+      <span className="tie-balance" />
+    </div>
+  );
+}
+
 // ---- Result celebration overlay ----
 // Shown once per settled duel the player took part in. The dice spin as
 // motion, then land on the exact faces DuelResult returned — the outcome
@@ -748,21 +765,23 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
   // auto-closes — the player closes it with the close/back button.
   const [celebrating, setCelebrating] = useState(false);
   useEffect(() => {
-    if (!landed || outcome.kind !== 'win' || reduced) return undefined;
-    const t = setTimeout(() => setCelebrating(true), 900);
+    if (!landed || outcome.kind !== 'win') return undefined;
+    const t = setTimeout(() => setCelebrating(true), 600);
     return () => clearTimeout(t);
-  }, [landed, outcome.kind, reduced]);
+  }, [landed, outcome.kind]);
   // Win/lose jingle once the dice land (sound only; outcome is from the realm).
   useEffect(() => {
     if (!landed) return;
     if (outcome.kind === 'win') playWin();
-    else if (outcome.kind === 'lose') playLose();
+    else if (outcome.kind === 'lose') playErrorBuzz();
+    else playTie();
   }, [landed, outcome.kind]);
   const pot = duel.stake * 2;
   const prize = pot - Math.floor(pot / 100);
 
   return (
-    <div className={`celebration-backdrop ${landed ? `landed ${outcome.kind}` : ''}`} role="dialog" aria-label="Duel result">
+    <div className={`celebration-backdrop ${landed ? `landed ${outcome.kind}` : ''}`} role="dialog" aria-modal="true" aria-label="Duel result">
+      {celebrating && <WinCelebrationFx />}
       <div className={`celebration-card ${outcome.kind}`}>
         <button
           type="button"
@@ -773,7 +792,6 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
           ×
         </button>
         {celebrating && <div className="celebration-glow" aria-hidden="true" />}
-        {celebrating && <WinCelebrationFx />}
         {landed && outcome.kind === 'lose' && (
           <div className="celebration-dust" aria-hidden="true">
             {Array.from({ length: 14 }, (_, i) => (
@@ -814,12 +832,14 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
             )}
             {outcome.kind === 'lose' && (
               <>
+                <div className="celebration-error-icon" aria-hidden="true">!</div>
                 <h2>SORRY, NOT YOUR DAY</h2>
                 <p className="celebration-sub">Luck has another table tonight.</p>
               </>
             )}
             {outcome.kind === 'neutral' && (
               <>
+                <TieHandshake />
                 <h2>{outcome.label}</h2>
                 <p className="celebration-sub">The tavern keeps the peace — stakes returned.</p>
               </>
@@ -1053,6 +1073,14 @@ export default function App() {
   const [betResults, setBetResults] = useState({});
   const [verified, setVerified] = useState({});
   const [celebration, setCelebration] = useState(null);
+  // Preview: ?preview=result-win|result-lose|result-tie shows the result
+  // popup with mock dice, so the animation can be checked without a duel.
+  const [preview, setPreview] = useState(() => {
+    try {
+      const v = new URLSearchParams(window.location.search).get('preview');
+      return ['result-win', 'result-lose', 'result-tie'].includes(v) ? v : null;
+    } catch { return null; }
+  });
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
   const isMobile = useIsMobile();
   const toastId = useRef(0);
@@ -1252,10 +1280,11 @@ export default function App() {
       seen = [];
     }
     const fresh = myDuels.find(
-      (d) => d.status === 2 && duelResults[d.id] && !seen.includes(d.id),
+      (d) => d.status === 2 && (duelResults[d.id] || d.winner) && !seen.includes(d.id),
     );
     if (fresh) {
-      localStorage.setItem(key, JSON.stringify([...seen, fresh.id]));
+      // Mark seen only when the player closes the popup (see onClose),
+      // so a refresh mid-popup never swallows the result animation.
       setCelebration(fresh);
     }
   }, [address, myDuels, duelResults, celebration]);
@@ -2018,13 +2047,39 @@ export default function App() {
         </div>
       </footer>
 
+      {preview && (
+        <ResultCelebration
+          duel={{ id: 0, stake: 100000, challenger: 'preview-me', opponent: 'preview-opp', winner: preview === 'result-win' ? 'preview-me' : preview === 'result-lose' ? 'preview-opp' : '' }}
+          result={{
+            result: preview === 'result-tie' ? 'tie' : 'settled',
+            diceC: preview === 'result-lose' ? [2, 3] : [5, 4],
+            sumC: preview === 'result-lose' ? 5 : 9,
+            diceO: preview === 'result-win' ? [1, 6] : preview === 'result-tie' ? [4, 5] : [5, 4],
+            sumO: preview === 'result-win' ? 7 : 9,
+            winner: preview === 'result-win' ? 'preview-me' : preview === 'result-lose' ? 'preview-opp' : '',
+          }}
+          verified={false}
+          address="preview-me"
+          onClose={() => setPreview(null)}
+        />
+      )}
+
       {celebration && (
         <ResultCelebration
           duel={celebration}
           result={duelResults[celebration.id]}
           verified={!!verified[`duel:${celebration.id}`]}
           address={address}
-          onClose={() => setCelebration(null)}
+          onClose={() => {
+            try {
+              const key = `tdd-celebrated:${address}`;
+              const seen = JSON.parse(localStorage.getItem(key) || '[]');
+              if (!seen.includes(celebration.id)) {
+                localStorage.setItem(key, JSON.stringify([...seen, celebration.id]));
+              }
+            } catch { /* storage unavailable */ }
+            setCelebration(null);
+          }}
         />
       )}
 

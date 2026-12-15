@@ -286,3 +286,39 @@ export function playLose() {
     // cosmetic only
   }
 }
+
+// ---- Lose: Windows-error-style buzz (synthesized, no copyrighted file) ----
+// A dissonant two-tone "bzzzt-ding" like a classic OS error dialog:
+// a low square-wave chord (Eb3+Bb3 tritone-ish) struck twice.
+export function playErrorBuzz() {
+  if (!isSoundEnabled()) return;
+  try {
+    const ac = audioCtx();
+    if (!ac) return;
+    if (ac.state === 'suspended') void ac.resume();
+    const t0 = ac.currentTime + 0.02;
+    [0, 0.22].forEach((dt) => {
+      tone(ac, t0 + dt, 311.13, 0.28, 0.14, 'square');
+      tone(ac, t0 + dt, 466.16, 0.28, 0.1, 'square');
+      tone(ac, t0 + dt, 155.56, 0.28, 0.12, 'triangle');
+    });
+  } catch {
+    // cosmetic only
+  }
+}
+
+// ---- Tie: neutral two-note chime, neither fanfare nor error ----
+export function playTie() {
+  if (!isSoundEnabled()) return;
+  try {
+    const ac = audioCtx();
+    if (!ac) return;
+    if (ac.state === 'suspended') void ac.resume();
+    const t0 = ac.currentTime + 0.02;
+    tone(ac, t0, 440, 0.35, 0.14, 'sine');
+    tone(ac, t0 + 0.18, 440, 0.45, 0.12, 'sine');
+    tone(ac, t0 + 0.18, 659.25, 0.45, 0.06, 'sine');
+  } catch {
+    // cosmetic only
+  }
+}

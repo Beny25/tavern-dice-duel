@@ -257,7 +257,7 @@ body {
 .celebration-backdrop {
   position: fixed; inset: 0; z-index: 60; display: flex;
   align-items: center; justify-content: center; padding: 20px;
-  background: rgba(4, 3, 1, .78); backdrop-filter: blur(2px);
+  background: rgba(4, 3, 1, .85); backdrop-filter: blur(3px);
   animation: celebration-dim .5s ease both;
 }
 @keyframes celebration-dim { from { opacity: 0; } to { opacity: 1; } }
@@ -267,6 +267,30 @@ body {
   border-radius: 20px; border: 1px solid var(--gold-dim);
   background: linear-gradient(180deg, #241a0e, #140f08);
   box-shadow: 0 24px 60px rgba(0,0,0,.7);
+  max-height: calc(100dvh - 40px); overflow-y: auto;
+  animation: celebration-pop-in .45s cubic-bezier(.2,1.4,.4,1) both;
+}
+@keyframes celebration-pop-in {
+  from { transform: scale(.82) translateY(24px); opacity: 0; }
+  to { transform: scale(1) translateY(0); opacity: 1; }
+}
+.celebration-backdrop.landed.lose .celebration-card {
+  border-color: #c0392b; animation: celebration-shake .5s ease both;
+}
+@keyframes celebration-shake {
+  0%,100% { transform: translateX(0); }
+  15% { transform: translateX(-10px); }
+  35% { transform: translateX(9px); }
+  55% { transform: translateX(-6px); }
+  75% { transform: translateX(4px); }
+}
+.celebration-error-icon {
+  width: 58px; height: 58px; margin: 2px auto 6px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 35% 30%, #e74c3c, #922b21);
+  color: #fff; font-size: 34px; font-weight: bold;
+  box-shadow: 0 0 24px rgba(231,76,60,.55);
+  animation: celebration-pop .5s ease both;
 }
 .celebration-card.win { border-color: var(--gold); }
 .celebration-card.lose { filter: saturate(.75); }
@@ -323,7 +347,7 @@ body {
 .celebration-close:hover { background: rgba(212,175,55,.2); }
 .celebration-card > .celebration-close { position: absolute; z-index: 5; }
 /* Win confetti (gebyar) + clapping hands — win only, DOM/CSS only. */
-.win-fx { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.win-fx { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; }
 .celebration-card > *:not(.win-fx):not(.celebration-glow):not(.celebration-dust) {
   position: relative; z-index: 3;
 }
@@ -339,7 +363,7 @@ body {
   8% { opacity: 1; }
   85% { opacity: 1; }
   100% {
-    transform: translate3d(var(--drift, 0px), 560px, 0) rotate(var(--spin, 540deg));
+    transform: translate3d(var(--drift, 0px), 105vh, 0) rotate(var(--spin, 540deg));
     opacity: 0;
   }
 }
@@ -375,7 +399,34 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .celebration-backdrop, .celebration-glow, .celebration-dust span,
   .celebration-trophy, .celebration-card h2 { animation: none; }
-  .win-fx, .celebration-clap { display: none; }
+  .win-fx { display: none; }
+  .celebration-clap, .tie-fx, .tie-die, .tie-hands, .tie-balance,
+  .celebration-card { animation: none; }
+}
+.tie-fx {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  gap: 10px; height: 64px; margin: 2px 0 4px; color: var(--gold-2);
+}
+.tie-die { display: inline-flex; animation: tie-balance-die 1.6s ease-in-out infinite alternate; }
+.tie-die.right { animation-delay: .8s; color: var(--violet-2); }
+@keyframes tie-balance-die {
+  from { transform: translateY(-5px) rotate(-6deg); }
+  to { transform: translateY(5px) rotate(6deg); }
+}
+.tie-hands { animation: tie-shake-hands .8s ease-in-out infinite alternate; transform-origin: 50% 20%; }
+@keyframes tie-shake-hands {
+  from { transform: translateY(-3px) rotate(-2deg); }
+  to { transform: translateY(4px) rotate(2deg); }
+}
+.tie-balance {
+  position: absolute; bottom: 2px; left: 50%; width: 150px; height: 3px;
+  transform: translateX(-50%); border-radius: 2px;
+  background: linear-gradient(90deg, var(--gold), var(--violet-2));
+  animation: tie-balance-bar 1.6s ease-in-out infinite alternate;
+}
+@keyframes tie-balance-bar {
+  from { transform: translateX(-50%) rotate(-2.5deg); }
+  to { transform: translateX(-50%) rotate(2.5deg); }
 }
 .net-badge {
   font-size: 12px; color: var(--gold-2); border: 1px solid var(--gold-dim);
