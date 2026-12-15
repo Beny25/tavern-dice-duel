@@ -314,6 +314,14 @@ body {
 .celebration-prize { margin: 12px 0 0; font-size: 30px; font-weight: bold; color: var(--gold-2); }
 .celebration-detail { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
 .celebration-back { margin-top: 20px; letter-spacing: .08em; }
+.celebration-close {
+  position: absolute; top: 10px; right: 12px; z-index: 5;
+  width: 36px; height: 36px; border-radius: 50%;
+  border: 1px solid var(--gold-dim); background: rgba(212,175,55,.08);
+  color: var(--gold-2); font-size: 22px; line-height: 1; cursor: pointer;
+}
+.celebration-close:hover { background: rgba(212,175,55,.2); }
+.celebration-card > .celebration-close { position: absolute; z-index: 5; }
 /* Win confetti (gebyar) + clapping hands — win only, DOM/CSS only. */
 .win-fx { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
 .celebration-card > *:not(.win-fx):not(.celebration-glow):not(.celebration-dust) {

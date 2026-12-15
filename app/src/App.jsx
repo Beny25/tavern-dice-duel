@@ -742,6 +742,16 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
   }, [reduced, hasDice]);
 
   const outcome = duelOutcome(result, duel, address);
+  // Sequence: dice land and the result shows first; only then does the
+  // win animation (confetti + clapping) start, after a short beat so
+  // the player reads the dice before the gebyar. The panel never
+  // auto-closes — the player closes it with the close/back button.
+  const [celebrating, setCelebrating] = useState(false);
+  useEffect(() => {
+    if (!landed || outcome.kind !== 'win' || reduced) return undefined;
+    const t = setTimeout(() => setCelebrating(true), 900);
+    return () => clearTimeout(t);
+  }, [landed, outcome.kind, reduced]);
   // Win/lose jingle once the dice land (sound only; outcome is from the realm).
   useEffect(() => {
     if (!landed) return;
@@ -754,8 +764,16 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
   return (
     <div className={`celebration-backdrop ${landed ? `landed ${outcome.kind}` : ''}`} role="dialog" aria-label="Duel result">
       <div className={`celebration-card ${outcome.kind}`}>
-        {landed && outcome.kind === 'win' && <div className="celebration-glow" aria-hidden="true" />}
-        {landed && outcome.kind === 'win' && !reduced && <WinCelebrationFx />}
+        <button
+          type="button"
+          className="celebration-close"
+          onClick={onClose}
+          aria-label="Close result"
+        >
+          ×
+        </button>
+        {celebrating && <div className="celebration-glow" aria-hidden="true" />}
+        {celebrating && <WinCelebrationFx />}
         {landed && outcome.kind === 'lose' && (
           <div className="celebration-dust" aria-hidden="true">
             {Array.from({ length: 14 }, (_, i) => (
@@ -783,8 +801,12 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
           <>
             {outcome.kind === 'win' && (
               <>
-                <div className="celebration-trophy" aria-hidden="true"><TrophyIcon /></div>
-                {!reduced && <ClappingHands />}
+                {celebrating && (
+                  <>
+                    <div className="celebration-trophy" aria-hidden="true"><TrophyIcon /></div>
+                    <ClappingHands />
+                  </>
+                )}
                 <h2>CONGRATULATIONS — YOU WON!</h2>
                 <p className="celebration-sub">The tavern is yours tonight.</p>
                 <p className="celebration-prize">+{ugnotToGnot(prize)} GNOT</p>
