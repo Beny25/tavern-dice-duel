@@ -1390,7 +1390,7 @@ export default function App() {
         />
       </div>
 
-      <DemoDice />
+      {!address && <DemoDice />}
 
       {isMobile && (
         <div className="mobile-banner" role="note">
