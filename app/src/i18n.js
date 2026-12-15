@@ -352,7 +352,6 @@ const ID = {
     '· PvP live di mainnet dengan GNOT asli · Meja House segera hadir di mainnet.',
   'Note: the mainnet RPC can be slow or stuck sometimes — if loading hangs, refresh in a bit. Duels settle on-chain.':
     'Catatan: RPC mainnet kadang lambat atau macet — kalau loading menggantung, refresh sebentar lagi. Duel settle on-chain.',
-  'Any problem?': 'Ada masalah?',
 
   // Get GNOT modal
   'PvP duels run on Gno.land mainnet with real GNOT. There is no mainnet faucet — buy GNOT on an exchange, then withdraw it to your Adena wallet.':

@@ -2204,12 +2204,6 @@ export default function App() {
             X (Twitter)
           </a>
           <span aria-hidden="true">·</span>
-          <a
-            href="https://wa.me/62816650398?text=Halo%2C%20ada%20masalah%20di%20Tavern%20Dice%20Duel.%0A%0AYang%20terjadi%3A%20%0ADuel%2FBet%20%23%3A%20"
-            target="_blank"
-            rel="noopener noreferrer"
-          >{t('Any problem?')}</a>
-          <span aria-hidden="true">·</span>
           <button className="footer-link-btn" onClick={() => setShowGetGnot(true)}>{t('Get GNOT')}</button>
         </div>
       </footer>
