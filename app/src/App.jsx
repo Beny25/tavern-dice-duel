@@ -734,7 +734,7 @@ function TieHandshake() {
 // Shown once per settled duel the player took part in. The dice spin as
 // motion, then land on the exact faces DuelResult returned — the outcome
 // text is decided by the realm's sub-status, never by the animation.
-function ResultCelebration({ duel, result, verified, address, onClose, onRematch }) {
+function ResultCelebration({ duel, result, verified, address, onClose, onRematch, onNewGame }) {
   const reduced = usePrefersReducedMotion();
   const [landed, setLanded] = useState(reduced);
   const iAmC = duel.challenger === address;
@@ -852,9 +852,11 @@ function ResultCelebration({ duel, result, verified, address, onClose, onRematch
                   REMATCH · {ugnotToGnot(duel.stake)} GNOT
                 </button>
               )}
-              <button className="btn ghost celebration-back" onClick={onClose}>
-                BACK TO TAVERN
-              </button>
+              {onNewGame && (
+                <button className="btn ghost celebration-new-game" onClick={onNewGame}>
+                  NEW GAME
+                </button>
+              )}
             </div>
           </>
         )}
@@ -1334,6 +1336,20 @@ export default function App() {
     createDuel(duel.stake, opponent);
   }
 
+  // New game: close the result popup and reset to a clean PvP
+  // open-duel form (default stake, anyone can join). Deliberately
+  // does NOT auto-open a duel — the player reviews the stake and
+  // clicks "Open a duel" themselves.
+  function newGame() {
+    closeCelebration();
+    setTab('pvp');
+    setStakeInput('0.1');
+    requestAnimationFrame(() => {
+      const input = document.getElementById('pvp-stake-input');
+      if (input) { input.focus(); input.select(); }
+    });
+  }
+
   async function createDuel(stakeOverride, rematchOpponent) {
     if (isMobile) return toast('error', MOBILE_MSG);
     if (!address) return toast('error', 'Connect your Adena wallet first.');
@@ -1599,7 +1615,7 @@ export default function App() {
             <div className="create-row">
               <label>
                 Stake (GNOT)
-                <input value={stakeInput} onChange={(e) => setStakeInput(e.target.value)} inputMode="decimal" />
+                <input id="pvp-stake-input" value={stakeInput} onChange={(e) => setStakeInput(e.target.value)} inputMode="decimal" />
               </label>
               <button className="btn gold" onClick={() => createDuel()} disabled={busy || !!backup || !address || isMobile}>
                 Open a duel
@@ -2107,6 +2123,11 @@ export default function App() {
             setPreview(null);
             toast('ok', 'Preview only — connect your wallet and finish a real duel to rematch.');
           }}
+          onNewGame={() => {
+            setPreview(null);
+            setTab('pvp');
+            setStakeInput('0.1');
+          }}
         />
       )}
 
@@ -2118,6 +2139,7 @@ export default function App() {
           address={address}
           onClose={closeCelebration}
           onRematch={() => rematchDuel(celebration)}
+          onNewGame={newGame}
         />
       )}
 
