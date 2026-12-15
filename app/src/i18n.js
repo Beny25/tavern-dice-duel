@@ -181,6 +181,25 @@ const ID = {
   'House reveal window closed — settlement pending':
     'Jendela reveal house tutup — settlement menunggu',
   'Reveal before the deadline': 'Reveal sebelum deadline',
+  'Bet placed — waiting for betting to close…':
+    'Bet terpasang — menunggu betting tutup…',
+  'Betting closed — reveal phase': 'Betting tutup — fase reveal',
+  'Betting is closed for round #{id} — reveal phase. The next round opens after this one settles.':
+    'Betting ronde #{id} sudah tutup — fase reveal. Ronde berikutnya buka setelah ronde ini settle.',
+  'House already revealed for round #{id} — waiting for players to reveal.':
+    'House sudah reveal ronde #{id} — menunggu pemain reveal.',
+  'Round #{id} reveal window closed — settlement pending.':
+    'Jendela reveal ronde #{id} tutup — settlement menunggu.',
+  'No round active — you can open the next round.':
+    'Tidak ada ronde aktif — lo bisa buka ronde berikutnya.',
+  'Round #{id} is in betting — open/reveal stay locked until betting closes ({n} blocks).':
+    'Ronde #{id} lagi betting — open/reveal terkunci sampai betting tutup ({n} blok).',
+  'Round #{id} betting closed — reveal the house now.':
+    'Betting ronde #{id} tutup — reveal house sekarang.',
+  'Round #{id} reveal window closed — close the stuck round to settle it.':
+    'Jendela reveal ronde #{id} tutup — tutup ronde macet buat settle.',
+  'House already revealed — waiting for players to reveal.':
+    'House sudah reveal — menunggu pemain reveal.',
 
   // Intro
   'Welcome to the Tavern': 'Selamat datang di Tavern',

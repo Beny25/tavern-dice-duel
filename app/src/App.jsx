@@ -1763,6 +1763,16 @@ export default function App() {
   }
 
   async function revealBet(bet) {
+    // Phase gate: player reveal only opens after betting closes (the
+    // realm would accept it earlier, but showing it during betting
+    // confused players into thinking a result was already due).
+    const round = house?.round?.id === bet.roundId ? house.round : null;
+    if (!round || height <= round.betDeadline) {
+      return toast('error', t('Betting is still open — reveal after it closes.'));
+    }
+    if (height > round.revealDeadline) {
+      return toast('error', t('House reveal window closed — settlement pending'));
+    }
     const secret = loadSecret('bet', bet.id, address) || loadPendingSecret('bet', address);
     if (!secret) return toast('error', t('Secret not found in this browser. Use Restore.'));
     // Same pre-reveal verification as PvP, against the bet commitment.
@@ -1792,6 +1802,22 @@ export default function App() {
   // which is exactly how it looked "broken" when no keeper was online.
   const isKeeper = !!address && !!house?.owner && address.toLowerCase() === house.owner.toLowerCase();
 
+  // House round phase, derived from on-chain deadlines + state. Every
+  // House button is gated on this so nothing looks clickable while a
+  // result is simply still pending: open only with no active round,
+  // place bet only while betting, player/house reveal only in the
+  // reveal window after betting closes.
+  const houseRound = house?.round || null;
+  const housePhase = !houseRound
+    ? 'none'
+    : height > houseRound.revealDeadline
+      ? 'expired'
+      : houseRound.state === 'house-revealed'
+        ? 'house-revealed'
+        : height > houseRound.betDeadline
+          ? 'revealing'
+          : 'betting';
+
   async function keeperOpenRound() {
     if (house?.round) return toast('error', t('A house round is already active.'));
     withBackup('house', async (secret) => {
@@ -1816,6 +1842,12 @@ export default function App() {
     if (!house?.round) return toast('error', t('No active house round.'));
     if (height <= house.round.betDeadline) {
       return toast('error', t('Betting is still open — reveal after it closes.'));
+    }
+    if (house.round.state === 'house-revealed') {
+      return toast('error', t('House already revealed — waiting for players to reveal.'));
+    }
+    if (height > house.round.revealDeadline) {
+      return toast('error', t('House reveal window closed — settlement pending'));
     }
     const secret = loadSecret('house', house.round.id, address) || loadPendingSecret('house', address);
     if (!secret) return toast('error', t('House secret not found in this browser. Use Restore.'));
@@ -2274,9 +2306,12 @@ export default function App() {
               <span className="payout">
                 {betPayout != null ? t('Win returns {amount} GNOT', { amount: ugnotToGnot(betPayout) }) : ''}
               </span>
-              <button className="btn gold" onClick={placeBet} disabled={busy || !address || !house?.round || isMobile}>{t('Place bet')}</button>
+              <button className="btn gold" onClick={placeBet} disabled={busy || !address || housePhase !== 'betting' || isMobile}>{t('Place bet')}</button>
             </div>
             {!house?.round && <p className="muted">{t('No house round is open right now — the keeper opens the next one soon. PvP duels are open as usual.')}</p>}
+            {housePhase === 'revealing' && <p className="muted">{t('Betting is closed for round #{id} — reveal phase. The next round opens after this one settles.', { id: houseRound.id })}</p>}
+            {housePhase === 'house-revealed' && <p className="muted">{t('House already revealed for round #{id} — waiting for players to reveal.', { id: houseRound.id })}</p>}
+            {housePhase === 'expired' && <p className="muted">{t('Round #{id} reveal window closed — settlement pending.', { id: houseRound.id })}</p>}
           </section>
           )}
 
@@ -2285,10 +2320,17 @@ export default function App() {
           <section className="panel panel-action panel-keeper">
             <h2>{t('Keeper panel (owner wallet)')}</h2>
             <p className="muted">{t('Only your owner wallet sees this. Open a round to take bets, reveal after betting closes, then open the next one.')}</p>
+            <p className="muted" role="status">
+              {housePhase === 'none' && t('No round active — you can open the next round.')}
+              {housePhase === 'betting' && t('Round #{id} is in betting — open/reveal stay locked until betting closes ({n} blocks).', { id: houseRound.id, n: Math.max(0, houseRound.betDeadline - height) })}
+              {housePhase === 'revealing' && t('Round #{id} betting closed — reveal the house now.', { id: houseRound.id })}
+              {housePhase === 'house-revealed' && t('House already revealed for round #{id} — waiting for players to reveal.', { id: houseRound.id })}
+              {housePhase === 'expired' && t('Round #{id} reveal window closed — close the stuck round to settle it.', { id: houseRound.id })}
+            </p>
             <div className="create-row">
-              <button className="btn gold" onClick={keeperOpenRound} disabled={busy || !!house?.round}>{t('Open house round')}</button>
-              <button className="btn" onClick={keeperReveal} disabled={busy || !house?.round || height <= (house?.round?.betDeadline ?? 0)}>{t('Reveal house')}</button>
-              <button className="btn" onClick={keeperFinalize} disabled={busy || !house?.round || height <= (house?.round?.revealDeadline ?? 0)}>{t('Close stuck round')}</button>
+              <button className="btn gold" onClick={keeperOpenRound} disabled={busy || housePhase !== 'none'}>{t('Open house round')}</button>
+              <button className="btn" onClick={keeperReveal} disabled={busy || housePhase !== 'revealing'}>{t('Reveal house')}</button>
+              <button className="btn" onClick={keeperFinalize} disabled={busy || housePhase !== 'expired'}>{t('Close stuck round')}</button>
             </div>
           </section>
           )}
@@ -2335,32 +2377,67 @@ export default function App() {
                         label={b.payout > 0 ? t('Won {amount} GNOT', { amount: ugnotToGnot(b.payout) }) : t('No payout')}
                       />
                     ) : null}
-                    {(!betResults[b.id] || betResults[b.id].result === 'pending') && b.roll === 0 && b.payout === 0 && (
-                      betResults[b.id]?.secretP ? (
-                        <>
-                          <WaitingRattle />
+                    {(!betResults[b.id] || betResults[b.id].result === 'pending') && b.roll === 0 && b.payout === 0 && (() => {
+                      // Reveal is phase-gated: while betting is still
+                      // open the bet is simply waiting, so no reveal
+                      // button — just the countdown to betting close.
+                      const betRound = houseRound?.id === b.roundId ? houseRound : null;
+                      const phase = !betRound
+                        ? 'settling'
+                        : height > betRound.revealDeadline
+                          ? 'expired'
+                          : height > betRound.betDeadline
+                            ? 'revealing'
+                            : 'betting';
+                      if (betResults[b.id]?.secretP) {
+                        return (
+                          <>
+                            <WaitingRattle />
+                            <WaitingState
+                              label={t("Waiting for the house to reveal…")}
+                              deadline={betRound ? betRound.revealDeadline : null}
+                              height={height}
+                              heightAt={heightAt}
+                              expiredLabel={t("House reveal window closed — settlement pending")}
+                            />
+                          </>
+                        );
+                      }
+                      if (phase === 'betting') {
+                        return (
                           <WaitingState
-                            label={t("Waiting for the house to reveal…")}
-                            deadline={house?.round?.id === b.roundId ? house.round.revealDeadline : null}
+                            label={t("Bet placed — waiting for betting to close…")}
+                            deadline={betRound.betDeadline}
+                            height={height}
+                            heightAt={heightAt}
+                            expiredLabel={t("Betting closed — reveal phase")}
+                          />
+                        );
+                      }
+                      if (phase !== 'revealing') {
+                        return (
+                          <WaitingState
+                            label={t("House reveal window closed — settlement pending")}
+                            deadline={null}
+                            height={height}
+                            heightAt={heightAt}
+                          />
+                        );
+                      }
+                      return (
+                        <>
+                          <WaitingState
+                            label={t("Reveal before the deadline")}
+                            deadline={betRound.revealDeadline}
                             height={height}
                             heightAt={heightAt}
                             expiredLabel={t("House reveal window closed — settlement pending")}
                           />
-                        </>
-                      ) : (
-                        <>
-                          <WaitingState
-                            label={t("Reveal before the deadline")}
-                            deadline={house?.round?.id === b.roundId ? house.round.revealDeadline : null}
-                            height={height}
-                            heightAt={heightAt}
-                            expiredLabel="Reveal window closed — settlement pending"
-                          />
                           <button className="btn gold" disabled={busy || isMobile} onClick={() => revealBet(b)}>{t('Reveal my secret')}</button>
                           <button className="btn ghost small" onClick={() => restoreSecret('bet', b.id)}>{t('Restore secret')}</button>
                         </>
-                      )
-                    )}
+                      );
+                    })()}
                   </article>
                 ))}
               </div>
