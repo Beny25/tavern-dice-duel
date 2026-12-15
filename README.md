@@ -46,9 +46,22 @@ the **Gnome Tavern Hackathon** (deadline 18 Dec 2026).
 
 ## Quick start for judges
 
-1. Open the web app and connect Adena on mainnet. Need GNOT? The
-   app's **Get GNOT** button walks through buying on an exchange
-   and withdrawing to your wallet.
+**No mainnet GNOT? No problem, traveler.** The tavern has a free
+practice table. Tap **Testnet** in the header and the whole app —
+PvP duels and the House Table — switches to the Onyx testnet realm
+instantly, no reload. The **Get GNOT** button becomes a **Faucet**
+button: grab free test GNOT (100 per wallet, zero real value, all
+the fun), and duel away. Your wallet, your dignity, and your real
+balance stay untouched. When you are ready for the real table, tap
+**Mainnet** and you are back. The active network is always labelled
+in the header, so nobody rolls real GNOT by accident — the tavern
+keeper is humble, not sneaky.
+
+1. Open the web app and connect Adena. It lands on **mainnet**
+   (real GNOT) by default; need GNOT? The app's **Get GNOT** button
+   walks through buying on an exchange and withdrawing to your
+   wallet. Or skip the shopping entirely and start on **Testnet**
+   with faucet GNOT, as above.
 2. **PvP:** open a duel, share the link, your opponent accepts, both
    reveal — higher two-dice sum takes the pot.
 3. **Solo:** the house table (Low / Seven / High) is live on
@@ -95,7 +108,15 @@ and the tavern guard wallet, said plainly.
   the Onyx testnet realm (same path), where the House Table is live
   and a Faucet button replaces Get GNOT: free test GNOT, no real
   value, perfect for a first try. The active network is always
-  labelled in the header.
+  labelled in the header. Broke but curious? The testnet table
+  does not check your pockets at the door.
+- **Dice that beg to be tapped** — the demo dice float and idle on
+  a spotlighted table, inviting a tap; when they land, golden (and
+  violet) sparks fly, the dice glow, and the result number pops.
+  The banner sweeps a slow shine, like candlelight doing its best.
+  All of it is CSS transform/opacity, light on phones, and every
+  new animation politely switches off under
+  `prefers-reduced-motion`.
 - The demo dice panel hides itself once a wallet is connected, so
   the table stays clean for real play.
 - Winning a duel celebrates properly: the dice land and the result
