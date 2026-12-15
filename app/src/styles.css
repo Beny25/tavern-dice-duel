@@ -922,3 +922,23 @@ input:focus { outline: 1px solid var(--gold-dim); }
   .wallet { flex-direction: row; flex-wrap: wrap; justify-content: center; }
   .dropdown { right: 50%; transform: translateX(50%); }
 }
+
+/* Demo dice: ONE row, flat square dice. Only translateY + rotateZ,
+   never scale/rotateX, so the dice can never look flattened. */
+.demo-single {
+  display: flex; align-items: center; justify-content: center; gap: 22px;
+  width: 100%; max-width: none; height: 118px;
+}
+.demo-flat-die { display: inline-flex; flex: none; will-change: transform; }
+.demo-flat-die.throwing { animation: demo-throw .65s ease-out; }
+.demo-flat-die.throwing.late { animation-delay: .07s; }
+@keyframes demo-throw {
+  0% { transform: translateY(0) rotateZ(0deg); }
+  35% { transform: translateY(-26px) rotateZ(160deg); }
+  65% { transform: translateY(0) rotateZ(300deg); }
+  82% { transform: translateY(-8px) rotateZ(340deg); }
+  100% { transform: translateY(0) rotateZ(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .demo-flat-die.throwing { animation: none; }
+}

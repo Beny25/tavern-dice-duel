@@ -516,20 +516,31 @@ function DicePair({ state, sum, label, dice }) {
 // the copy says so out loud. Reuses DiceStage/RestingDice as-is.
 function DemoDice() {
   const reduced = usePrefersReducedMotion();
-  const [roll, setRoll] = useState(null); // { id, values: [a, b] }
+  const [roll, setRoll] = useState(null);
+  const [shown, setShown] = useState([6, 5]);
   const [rolling, setRolling] = useState(false);
-
-  // Derived, not stored: if reduced-motion turns on mid-throw the stage
-  // unmounts before reporting settled, and this releases the button.
+  const timers = useRef([]);
+  useEffect(() => () => timers.current.forEach((x) => { clearInterval(x); clearTimeout(x); }), []);
   const isRolling = rolling && !reduced;
-
   function throwDice() {
-    unlockAudio(); // inside the click gesture, per sound.js contract
+    if (isRolling) return;
+    unlockAudio();
     const values = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
     setRoll({ id: Date.now(), values });
-    setRolling(!reduced);
+    if (reduced) { setShown(values); return; }
+    setRolling(true);
+    playDiceClack(0.5);
+    const tick = setInterval(() => {
+      setShown([1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]);
+    }, 90);
+    const done = setTimeout(() => {
+      clearInterval(tick);
+      setShown(values);
+      setRolling(false);
+      playDiceClack(0.85);
+    }, 650);
+    timers.current.push(tick, done);
   }
-
   const sum = roll ? roll.values[0] + roll.values[1] : null;
   return (
     <section className="panel panel-action demo-dice" aria-label={t("Demo dice, no wallet needed")}>
@@ -543,42 +554,17 @@ function DemoDice() {
           <DiceIcon size={19} /> {isRolling ? t('Throwing…') : roll ? t('Throw again (demo)') : t('Throw the dice (demo)')}
         </button>
       </div>
-      <div
-        className="demo-stage-wrap demo-tappable"
-        onClick={() => { if (!isRolling) throwDice(); }}
-        title={t('Throw the dice (demo)')}
-      >
-        {roll && !reduced ? (
-          <DiceStage
-            key={roll.id}
-            mode="settle"
-            values={roll.values}
-            duration={950}
-            calm
-            onSettled={() => setRolling(false)}
-          />
-        ) : roll ? (
-          <div className="demo-resting">
-            <RestingDice dice={roll.values} sum={null} />
-          </div>
-        ) : (
-          <div className="dice-stage demo-placeholder" aria-hidden="true">
-            <span className="demo-idle-dice">
-              <RestingDice dice={[6, 5]} sum={null} />
-            </span>
-          </div>
-        )}
-        <div
-          key={roll && !isRolling ? roll.id : 'idle'}
-          className={`demo-result${roll && !isRolling ? ' pop' : ''}`}
-          role="status"
-          aria-live="polite"
-        >
-          {isRolling
-            ? t('Rolling…')
-            : roll
-              ? t('Demo roll: {a} + {b} = {sum}', { a: roll.values[0], b: roll.values[1], sum })
-              : t('Tap the button — sound on for the wooden thocks.')}
+      <div className="demo-stage-wrap demo-tappable" onClick={throwDice} title={t('Throw the dice (demo)')}>
+        <div className="dice-stage demo-single" aria-hidden="true">
+          <span className={`demo-flat-die${isRolling ? ' throwing' : ''}`}>
+            <StaticDie value={shown[0]} big />
+          </span>
+          <span className={`demo-flat-die violet${isRolling ? ' throwing late' : ''}`}>
+            <StaticDie value={shown[1]} big tone="violet" />
+          </span>
+        </div>
+        <div className={`demo-result${roll && !isRolling ? ' pop' : ''}`} role="status" aria-live="polite">
+          {isRolling ? t('Rolling…') : roll ? t('Demo roll: {a} + {b} = {sum}', { a: roll.values[0], b: roll.values[1], sum }) : t('Tap the button — sound on for the wooden thocks.')}
         </div>
       </div>
     </section>
