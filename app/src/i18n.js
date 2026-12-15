@@ -60,8 +60,6 @@ const ID = {
   History: 'Riwayat',
   'How it works': 'Cara main',
   'Replay the intro tour': 'Putar ulang tur intro',
-  'Mute dice sounds': 'Matikan suara dadu',
-  'Unmute dice sounds': 'Nyalakan suara dadu',
   Music: 'Musik',
   'Mobile · Read-only': 'Mobile · Hanya baca',
   'Get GNOT': 'Dapatkan GNOT',

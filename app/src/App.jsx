@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { getMusicVolume, isMusicPlaying, isSoundEnabled, playDiceClack, playErrorBuzz, playIntroJingle, playTie, playWin, setMusicVolume, setSoundEnabled, startMusic, startWaitingRattle, stopIntroJingle, stopMusic, stopWaitingRattle, unlockAudio } from './sound.js';
+import { getMusicVolume, isMusicPlaying, playDiceClack, playErrorBuzz, playIntroJingle, playTie, playWin, setMusicVolume, startMusic, startWaitingRattle, stopIntroJingle, stopMusic, stopWaitingRattle, unlockAudio } from './sound.js';
 import { getInitialLang, saveLang, setCurrentLang, t } from './i18n.js';
 import { DAILY_QUESTS, loadQuests, recordRematch, recordSettledDuel } from './quests.js';
 import {
@@ -45,25 +45,6 @@ function DiceIcon({ size = 20 }) {
       <circle cx="12" cy="12" r="1.35" fill="currentColor" stroke="none" />
       <circle cx="8.2" cy="15.8" r="1.35" fill="currentColor" stroke="none" />
       <circle cx="15.8" cy="15.8" r="1.35" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-function SoundIcon({ on, size = 19 }) {
-  return (
-    <svg className="icon" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" />
-      {on ? (
-        <>
-          <path d="M15.5 9.2a4.2 4.2 0 0 1 0 5.6" />
-          <path d="M18.2 6.8a7.6 7.6 0 0 1 0 10.4" />
-        </>
-      ) : (
-        <>
-          <path d="M15.5 9.5l5 5" />
-          <path d="M20.5 9.5l-5 5" />
-        </>
-      )}
     </svg>
   );
 }
@@ -1133,7 +1114,6 @@ export default function App() {
       return ['result-win', 'result-lose', 'result-tie'].includes(v) ? v : null;
     } catch { return null; }
   });
-  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
   const [lang, setLang] = useState(() => getInitialLang());
   setCurrentLang(lang);
   const [musicVol, setMusicVol] = useState(() => getMusicVolume());
@@ -1588,19 +1568,6 @@ export default function App() {
             aria-label={t("Replay the intro tour")}
           >
             ?
-          </button>
-          <button
-            className="tab sound-toggle"
-            onClick={() => {
-              const next = !soundOn;
-              setSoundOn(next);
-              setSoundEnabled(next);
-            }}
-            title={soundOn ? t('Mute dice sounds') : t('Unmute dice sounds')}
-            aria-label={soundOn ? t('Mute dice sounds') : t('Unmute dice sounds')}
-            aria-pressed={soundOn}
-          >
-            <SoundIcon on={soundOn} />
           </button>
           <span className="tab music-volume" title={t('Music')}>
             <MusicIcon on={musicVol > 0} />

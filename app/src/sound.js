@@ -9,8 +9,6 @@
 // once, when the result lands. Everything is best-effort: any failure
 // (no AudioContext, autoplay policy) fails silently.
 
-const SOUND_KEY = 'tdd-sound';
-
 let ctx = null;
 
 function audioCtx() {
@@ -19,22 +17,6 @@ function audioCtx() {
   if (!AC) return null;
   ctx = new AC();
   return ctx;
-}
-
-export function isSoundEnabled() {
-  try {
-    return window.localStorage.getItem(SOUND_KEY) !== 'off';
-  } catch {
-    return true;
-  }
-}
-
-export function setSoundEnabled(on) {
-  try {
-    window.localStorage.setItem(SOUND_KEY, on ? 'on' : 'off');
-  } catch {
-    // storage unavailable — sound stays as-is
-  }
 }
 
 // Dice sound — Beny's pick "C / Meja" (listen board, 8 Dec 2026):
@@ -108,7 +90,6 @@ let waitingTimer = null;
 let waitingRefs = 0;
 
 function waitingTick() {
-  if (!isSoundEnabled()) return;
   try {
     const ac = audioCtx();
     if (!ac) return;
@@ -120,7 +101,6 @@ function waitingTick() {
 }
 
 export function startWaitingRattle() {
-  if (!isSoundEnabled()) return;
   waitingRefs += 1;
   if (waitingTimer !== null) return;
   waitingTick();
@@ -142,7 +122,6 @@ export function stopWaitingRattle() {
 // bounce energy: harder bounces are louder and brighter, and both die
 // away as the dice settle — low, slow and irregular, never a buzz.
 export function unlockAudio() {
-  if (!isSoundEnabled()) return;
   try {
     const ac = audioCtx();
     if (ac && ac.state === 'suspended') void ac.resume();
@@ -152,7 +131,6 @@ export function unlockAudio() {
 }
 
 export function playDiceClack(energy) {
-  if (!isSoundEnabled()) return;
   try {
     const ac = ctx; // never create here: unlock happens on gesture
     if (!ac || ac.state !== 'running') return;
@@ -196,7 +174,6 @@ let introTimers = [];
 let introNodes = [];
 
 export function playIntroJingle() {
-  if (!isSoundEnabled()) return false;
   stopIntroJingle();
   try {
     const ac = audioCtx();
@@ -253,7 +230,6 @@ export function stopIntroJingle() {
 }
 
 export function playWin() {
-  if (!isSoundEnabled()) return;
   try {
     const ac = audioCtx();
     if (!ac) return;
@@ -271,7 +247,6 @@ export function playWin() {
 }
 
 export function playLose() {
-  if (!isSoundEnabled()) return;
   try {
     const ac = audioCtx();
     if (!ac) return;
@@ -291,7 +266,6 @@ export function playLose() {
 // A dissonant two-tone "bzzzt-ding" like a classic OS error dialog:
 // a low square-wave chord (Eb3+Bb3 tritone-ish) struck twice.
 export function playErrorBuzz() {
-  if (!isSoundEnabled()) return;
   try {
     const ac = audioCtx();
     if (!ac) return;
@@ -309,7 +283,6 @@ export function playErrorBuzz() {
 
 // ---- Tie: neutral two-note chime, neither fanfare nor error ----
 export function playTie() {
-  if (!isSoundEnabled()) return;
   try {
     const ac = audioCtx();
     if (!ac) return;
