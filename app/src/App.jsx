@@ -83,6 +83,23 @@ function CheckIcon({ size = 13 }) {
   );
 }
 
+function ChevronIcon({ size = 14 }) {
+  return (
+    <svg className="icon chevron" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M6 9.5l6 6 6-6" />
+    </svg>
+  );
+}
+
+function CopyIcon({ size = 16 }) {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+    </svg>
+  );
+}
+
 const STATUS_LABEL = ['Open', 'In reveal', t('Settled')];
 const BET_LABEL = ['Low (2–6)', 'Seven', 'High (8–12)'];
 const BET_MULT = ['2.3×', '5.7×', '2.3×'];
@@ -1131,6 +1148,9 @@ export default function App() {
   const [tab, setTab] = useState('pvp');
   const [address, setAddress] = useState('');
   const [balance, setBalance] = useState(null);
+  // Header dropdowns: one network button + one wallet button.
+  const [openMenu, setOpenMenu] = useState(null); // 'network' | 'wallet' | null
+  const walletRef = useRef(null);
   const [height, setHeight] = useState(0);
   const [openDuels, setOpenDuels] = useState([]);
   const [myDuels, setMyDuels] = useState([]);
@@ -1208,6 +1228,20 @@ export default function App() {
       localStorage.setItem(`tdd-pending-reveals:${network}`, JSON.stringify(pendingReveals));
     } catch { /* storage unavailable */ }
   }, [pendingReveals, network]);
+
+  useEffect(() => {
+    if (!openMenu) return undefined;
+    const onDown = (e) => {
+      if (walletRef.current && !walletRef.current.contains(e.target)) setOpenMenu(null);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') setOpenMenu(null); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [openMenu]);
 
   const refresh = useCallback(async () => {
     const forNetwork = network;
@@ -1356,6 +1390,9 @@ export default function App() {
   // a refresh must not strand the player on the Connect button.
   useEffect(() => {
     if (isMobile) return;
+    try {
+      if (localStorage.getItem('tdd-disconnected')) return;
+    } catch { /* storage unavailable */ }
     let cancelled = false;
     (async () => {
       try {
@@ -1378,6 +1415,7 @@ export default function App() {
     try {
       setBusy(true);
       const addr = await connectAdena();
+      try { localStorage.removeItem('tdd-disconnected'); } catch { /* ignore */ }
       setAddress(addr);
       toast('ok', t('Connected {addr}', { addr: shortAddr(addr) }));
     } catch (e) {
@@ -1387,11 +1425,40 @@ export default function App() {
     }
   }
 
+  function onDisconnect() {
+    // Adena has no site-disconnect API we can call, so disconnect is
+    // local: forget the address and do not auto-restore the session
+    // on refresh until the player connects again by hand.
+    try { localStorage.setItem('tdd-disconnected', '1'); } catch { /* ignore */ }
+    setOpenMenu(null);
+    setAddress('');
+    setBalance(null);
+    setMyDuels([]);
+    setMyBets([]);
+    setCelebration(null);
+    toast('ok', t('Wallet disconnected.'));
+  }
+
+  async function copyAddress() {
+    try {
+      await navigator.clipboard.writeText(address);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = address;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    toast('ok', t('Address copied.'));
+  }
+
   // Instant network switch, no reload: point every query/tx at the
   // other realm, clear chain state, move Adena to that chain, and
   // refresh. If Adena rejects the switch, revert so transactions can
   // never land on the wrong chain.
   async function switchNetwork(next) {
+    setOpenMenu(null);
     if (next === network) return;
     if (busy || backup) {
       toast('error', t('Wait for the current transaction first.'));
@@ -1834,24 +1901,42 @@ export default function App() {
             {lang === 'id' ? 'ID' : 'EN'}
           </button>
         </nav>
-        <div className="wallet">
-          <span className="net-toggle" role="group" aria-label={t('Network')}>
+        <div className="wallet" ref={walletRef}>
+          <div className="menu-wrap">
             <button
-              className={network === 'mainnet' ? 'net-btn active' : 'net-btn'}
-              aria-pressed={network === 'mainnet'}
+              className={network === 'testnet' ? 'net-badge net-menu-btn testnet' : 'net-badge net-menu-btn'}
+              aria-haspopup="menu"
+              aria-expanded={openMenu === 'network'}
+              aria-label={t('Network')}
               disabled={busy}
-              onClick={() => switchNetwork('mainnet')}
-            >{t('Mainnet')}</button>
-            <button
-              className={network === 'testnet' ? 'net-btn active testnet' : 'net-btn'}
-              aria-pressed={network === 'testnet'}
-              disabled={busy}
-              onClick={() => switchNetwork('testnet')}
-            >{t('Testnet')}</button>
-          </span>
-          <span className={network === 'testnet' ? 'net-badge testnet' : 'net-badge'}>
-            {net.label} · #{height || '…'}
-          </span>
+              onClick={() => setOpenMenu(openMenu === 'network' ? null : 'network')}
+            >
+              <span className={network === 'testnet' ? 'net-dot testnet' : 'net-dot'} />
+              {net.label} · #{height || '…'}
+              <ChevronIcon />
+            </button>
+            {openMenu === 'network' && (
+              <div className="dropdown" role="menu" aria-label={t('Network')}>
+                {['mainnet', 'testnet'].map((id) => (
+                  <button
+                    key={id}
+                    role="menuitemradio"
+                    aria-checked={network === id}
+                    className={network === id ? 'dropdown-item active' : 'dropdown-item'}
+                    disabled={busy}
+                    onClick={() => switchNetwork(id)}
+                  >
+                    <span className={id === 'testnet' ? 'net-dot testnet' : 'net-dot'} />
+                    <span className="dropdown-item-text">
+                      <strong>{t(NETWORKS[id].short)}</strong>
+                      <small>{id === 'testnet' ? t('Free faucet GNOT') : t('Real GNOT')}</small>
+                    </span>
+                    {network === id && <CheckIcon />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           {isMobile && <span className="ro-badge">Mobile · Read-only</span>}
           {network === 'testnet' ? (
             <a
@@ -1869,9 +1954,42 @@ export default function App() {
             >{t('Get GNOT')}</button>
           )}
           {address ? (
-            <div className="wallet-info">
-              <span className="addr">{shortAddr(address)}</span>
-              <span className="bal">{balance == null ? '…' : `${ugnotToGnot(balance)} ${network === 'testnet' ? 'test GNOT' : 'GNOT'}`}</span>
+            <div className="menu-wrap">
+              <button
+                className="wallet-info wallet-menu-btn"
+                aria-haspopup="menu"
+                aria-expanded={openMenu === 'wallet'}
+                aria-label={t('Wallet')}
+                onClick={() => setOpenMenu(openMenu === 'wallet' ? null : 'wallet')}
+              >
+                <span className="wallet-btn-line">
+                  <span className="addr">{shortAddr(address)}</span>
+                  <ChevronIcon />
+                </span>
+                <span className="bal">{balance == null ? '…' : `${ugnotToGnot(balance)} ${network === 'testnet' ? 'test GNOT' : 'GNOT'}`}</span>
+              </button>
+              {openMenu === 'wallet' && (
+                <div className="dropdown wallet-dropdown" role="menu" aria-label={t('Wallet')}>
+                  <div className="wallet-addr-row">
+                    <code className="wallet-addr-full">{address}</code>
+                    <button
+                      className="copy-btn"
+                      onClick={copyAddress}
+                      title={t('Copy address')}
+                      aria-label={t('Copy address')}
+                    >
+                      <CopyIcon />
+                    </button>
+                  </div>
+                  <div className="wallet-bal-row">
+                    <span>{t('Balance')}</span>
+                    <strong>{balance == null ? '…' : `${ugnotToGnot(balance)} ${network === 'testnet' ? 'test GNOT' : 'GNOT'}`}</strong>
+                  </div>
+                  <button className="dropdown-item disconnect-item" role="menuitem" onClick={onDisconnect}>
+                    {t('Disconnect')}
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <button className="btn ghost btn-connect" onClick={onConnect} disabled={busy || isMobile}>

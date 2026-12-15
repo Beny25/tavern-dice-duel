@@ -864,3 +864,71 @@ input:focus { outline: 1px solid var(--gold-dim); }
 }
 .testnet-banner strong { color: #a8d8a8; }
 .testnet-banner a { color: #a8d8a8; font-weight: bold; }
+
+/* Header dropdowns: single network button + wallet button */
+.menu-wrap { position: relative; }
+.net-menu-btn {
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+  font: inherit; min-height: 36px;
+}
+.net-menu-btn:hover { color: var(--gold-2); border-color: var(--gold); }
+.net-menu-btn:disabled { opacity: .55; cursor: wait; }
+.net-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex: none;
+  background: var(--gold); box-shadow: 0 0 7px rgba(212,175,55,.8);
+}
+.net-dot.testnet { background: #7fb069; box-shadow: 0 0 7px rgba(127,176,105,.8); }
+.chevron { flex: none; opacity: .8; }
+.dropdown {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 60;
+  min-width: 230px; max-width: calc(100vw - 32px);
+  background: var(--panel-2); border: 1px solid var(--gold-dim);
+  border-radius: 14px; padding: 6px;
+  box-shadow: 0 18px 44px rgba(0,0,0,.55);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.dropdown-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  background: transparent; border: 0; border-radius: 10px; cursor: pointer;
+  color: var(--text); font: inherit; font-size: 14px; text-align: left;
+  padding: 10px 12px; min-height: 44px;
+}
+.dropdown-item:hover { background: rgba(212,175,55,.1); }
+.dropdown-item.active { color: var(--gold-2); }
+.dropdown-item:disabled { opacity: .55; cursor: wait; }
+.dropdown-item-text { display: flex; flex-direction: column; flex: 1; }
+.dropdown-item-text small { color: var(--muted); font-size: 12px; }
+.wallet-menu-btn {
+  background: transparent; border: 1px solid transparent; border-radius: 12px;
+  cursor: pointer; font: inherit; padding: 5px 10px; min-height: 44px;
+}
+.wallet-menu-btn:hover { border-color: var(--gold-dim); background: rgba(212,175,55,.06); }
+.wallet-btn-line { display: inline-flex; align-items: center; gap: 5px; color: var(--gold-2); }
+.wallet-dropdown { min-width: 290px; padding: 12px; gap: 10px; }
+.wallet-addr-row { display: flex; align-items: flex-start; gap: 8px; }
+.wallet-addr-full {
+  flex: 1; font-family: ui-monospace, monospace; font-size: 12.5px;
+  color: var(--gold-2); word-break: break-all; line-height: 1.45;
+}
+.copy-btn {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; border-radius: 9px; cursor: pointer;
+  background: rgba(212,175,55,.08); border: 1px solid var(--gold-dim);
+  color: var(--gold-2);
+}
+.copy-btn:hover { background: rgba(212,175,55,.18); }
+.wallet-bal-row {
+  display: flex; justify-content: space-between; gap: 12px;
+  color: var(--muted); font-size: 14px;
+  border-top: 1px solid var(--border); padding-top: 10px;
+}
+.wallet-bal-row strong { color: var(--text); }
+.disconnect-item {
+  justify-content: center; color: var(--err);
+  border: 1px solid var(--border); margin-top: 2px;
+}
+.disconnect-item:hover { background: rgba(220,80,80,.12); }
+@media (max-width: 640px) {
+  .wallet { flex-direction: row; flex-wrap: wrap; justify-content: center; }
+  .dropdown { right: 50%; transform: translateX(50%); }
+}
