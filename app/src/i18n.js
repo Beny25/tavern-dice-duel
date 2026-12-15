@@ -304,6 +304,7 @@ const ID = {
   'Join for {amount} GNOT': 'Join seharga {amount} GNOT',
   'My duels': 'Duel saya',
   'You have no duels yet.': 'Kamu belum punya duel.',
+  'Showing latest 3 — see all in History': 'Menampilkan 3 terakhir — lihat semua di Riwayat',
   Opponent: 'Lawan',
   'Reveal deadline': 'Deadline reveal',
   '{n} blocks left': 'sisa {n} blok',

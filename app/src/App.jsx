@@ -2147,7 +2147,7 @@ export default function App() {
               <h2>{t('My duels')}</h2>
               {myDuels.length === 0 && <p className="muted">{t('You have no duels yet.')}</p>}
               <div className="cards">
-                {myDuels.map((d) => {
+                {myDuels.slice(0, 3).map((d) => {
                   const iAmC = d.challenger === address;
                   const myRevealed = iAmC ? d.revealedC : d.revealedO;
                   const revealPending = !!pendingReveals[d.id] && !myRevealed;
@@ -2256,6 +2256,13 @@ export default function App() {
                   );
                 })}
               </div>
+              {myDuels.length > 3 && (
+                <p className="my-duels-more">
+                  <button className="footer-link-btn" onClick={() => setTab('history')}>
+                    {t('Showing latest 3 — see all in History')}
+                  </button>
+                </p>
+              )}
             </section>
           )}
         </main>

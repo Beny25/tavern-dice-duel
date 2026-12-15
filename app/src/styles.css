@@ -709,6 +709,8 @@ input:focus { outline: 1px solid var(--gold-dim); }
 .panel-list .card {
   background: #0f0c07; border-color: rgba(58, 47, 29, .8);
 }
+.my-duels-more { margin: 12px 0 0; text-align: center; color: var(--muted); font-size: 14px; }
+.my-duels-more .footer-link-btn:hover { color: var(--gold-2); }
 .panel-house-action {
   border-color: rgba(157, 107, 255, .55);
   box-shadow: 0 14px 36px rgba(0,0,0,.45), 0 0 26px rgba(157,107,255,.12);
