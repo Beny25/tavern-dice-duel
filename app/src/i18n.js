@@ -301,8 +301,20 @@ const ID = {
   'pays {mult}': 'bayar {mult}',
   'Win returns {amount} GNOT': 'Menang kembali {amount} GNOT',
   'Place bet': 'Pasang bet',
-  'The keeper opens rounds regularly — check back in a moment.':
-    'Keeper membuka ronde secara berkala — cek lagi sebentar.',
+  'No house round is open right now — the keeper opens the next one soon. PvP duels are open as usual.':
+    'Belum ada ronde house yang buka — keeper membuka ronde berikutnya sebentar lagi. Duel PvP tetap buka seperti biasa.',
+  'Keeper panel (owner wallet)': 'Panel keeper (wallet owner)',
+  'Only your owner wallet sees this. Open a round to take bets, reveal after betting closes, then open the next one.':
+    'Cuma wallet owner lo yang lihat ini. Buka ronde buat terima bet, reveal setelah betting tutup, lalu buka ronde berikutnya.',
+  'Open house round': 'Buka ronde house',
+  'Reveal house': 'Reveal house',
+  'Close stuck round': 'Tutup ronde macet',
+  'A house round is already active.': 'Ronde house sudah aktif.',
+  'House round #{id} open for bets.': 'Ronde house #{id} buka buat bet.',
+  'Betting is still open — reveal after it closes.': 'Betting masih buka — reveal setelah tutup.',
+  'House secret not found in this browser. Use Restore.': 'Secret house tidak ada di browser ini. Pakai Restore.',
+  'Reveal house round #{id}': 'Reveal ronde house #{id}',
+  'Close house round #{id}': 'Tutup ronde house #{id}',
   'Active bets': 'Bet aktif',
   'None active right now — settled bets live in Bet history below.':
     'Tidak ada yang aktif — bet selesai ada di Riwayat bet di bawah.',

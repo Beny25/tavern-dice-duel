@@ -188,11 +188,13 @@ export async function getDuel(id) {
 }
 
 export async function houseState() {
-  const [activeRaw, bankrollRaw, reservedRaw] = await Promise.all([
+  const [activeRaw, bankrollRaw, reservedRaw, ownerRaw] = await Promise.all([
     qeval('ActiveRound()'),
     qeval('Bankroll()'),
     qeval('ReservedLiability()'),
+    qeval('Owner()').catch(() => ''),
   ]);
+  const ownerMatch = String(ownerRaw).match(/g1[0-9a-z]+/);
   const active = parseQInt(activeRaw);
   let round = null;
   if (active > 0) {
@@ -210,7 +212,7 @@ export async function houseState() {
       revealDeadline: parseInt(get('reveal-deadline'), 10),
     };
   }
-  return { active, round, bankroll: parseQInt(bankrollRaw), reserved: parseQInt(reservedRaw) };
+  return { active, round, bankroll: parseQInt(bankrollRaw), reserved: parseQInt(reservedRaw), owner: ownerMatch ? ownerMatch[0] : '' };
 }
 
 export async function getBet(id) {

@@ -1718,6 +1718,55 @@ export default function App() {
     setRolling((r) => ({ ...r, [key]: false }));
   }
 
+
+  // House keeper panel: only the realm owner wallet sees it. Rounds are
+  // opened/revealed from the owner's own Adena — no key ever leaves
+  // their browser. Without an active round the table cannot take bets,
+  // which is exactly how it looked "broken" when no keeper was online.
+  const isKeeper = !!address && !!house?.owner && address.toLowerCase() === house.owner.toLowerCase();
+
+  async function keeperOpenRound() {
+    if (house?.round) return toast('error', t('A house round is already active.'));
+    withBackup('house', async (secret) => {
+      savePendingSecret('house', address, secret);
+      const commitment = await commitOf(secret);
+      const res = await runTx(t('Open house round'), () =>
+        callRealm({ from: address, func: 'HouseCommit', args: [commitment] }),
+      );
+      if (res) {
+        const id = parseReturnedInt(res.retText);
+        if (id) {
+          saveSecret('house', id, address, secret);
+          clearPendingSecret('house', address);
+          toast('ok', t('House round #{id} open for bets.', { id }));
+        }
+        await refresh();
+      }
+    });
+  }
+
+  async function keeperReveal() {
+    if (!house?.round) return toast('error', t('No active house round.'));
+    if (height <= house.round.betDeadline) {
+      return toast('error', t('Betting is still open — reveal after it closes.'));
+    }
+    const secret = loadSecret('house', house.round.id, address) || loadPendingSecret('house', address);
+    if (!secret) return toast('error', t('House secret not found in this browser. Use Restore.'));
+    await runTx(t('Reveal house round #{id}', { id: house.round.id }), () =>
+      callRealm({ from: address, func: 'HouseReveal', args: [house.round.id, secret] }),
+    );
+    await refresh();
+  }
+
+  async function keeperFinalize() {
+    if (!house?.round) return toast('error', t('No active house round.'));
+    const fn = house.round.state === 'house-revealed' ? 'SettleHouseRound' : 'ClaimHouseTimeout';
+    await runTx(t('Close house round #{id}', { id: house.round.id }), () =>
+      callRealm({ from: address, func: fn, args: [house.round.id] }),
+    );
+    await refresh();
+  }
+
   const blocksLeft = (deadline) => (deadline == null ? null : deadline - height);
 
   return (
@@ -2109,7 +2158,20 @@ export default function App() {
               </span>
               <button className="btn gold" onClick={placeBet} disabled={busy || !address || !house?.round || isMobile}>{t('Place bet')}</button>
             </div>
-            {!house?.round && <p className="muted">{t('The keeper opens rounds regularly — check back in a moment.')}</p>}
+            {!house?.round && <p className="muted">{t('No house round is open right now — the keeper opens the next one soon. PvP duels are open as usual.')}</p>}
+          </section>
+          )}
+
+
+          {houseEnabled && isKeeper && (
+          <section className="panel panel-action panel-keeper">
+            <h2>{t('Keeper panel (owner wallet)')}</h2>
+            <p className="muted">{t('Only your owner wallet sees this. Open a round to take bets, reveal after betting closes, then open the next one.')}</p>
+            <div className="create-row">
+              <button className="btn gold" onClick={keeperOpenRound} disabled={busy || !!house?.round}>{t('Open house round')}</button>
+              <button className="btn" onClick={keeperReveal} disabled={busy || !house?.round || height <= (house?.round?.betDeadline ?? 0)}>{t('Reveal house')}</button>
+              <button className="btn" onClick={keeperFinalize} disabled={busy || !house?.round || height <= (house?.round?.revealDeadline ?? 0)}>{t('Close stuck round')}</button>
+            </div>
           </section>
           )}
 
