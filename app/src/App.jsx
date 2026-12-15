@@ -656,11 +656,11 @@ function ClapHand({ side }) {
     <svg
       className={`clap-hand ${side}`}
       viewBox="0 0 64 64"
-      width="46"
-      height="46"
-      fill="rgba(212,175,55,.18)"
-      stroke="currentColor"
-      strokeWidth="2.4"
+      width="72"
+      height="72"
+      fill="#f3d27a"
+      stroke="#7a5510"
+      strokeWidth="2.8"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

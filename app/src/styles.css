@@ -370,8 +370,11 @@ body {
 }
 .celebration-clap {
   display: flex; align-items: center; justify-content: center;
-  gap: 2px; height: 52px; margin: 2px 0 0; color: var(--gold);
+  gap: 2px; min-height: 84px; margin: 4px auto 2px; color: var(--gold);
+  position: relative; z-index: 6;
+  filter: drop-shadow(0 0 14px rgba(243,210,122,.85));
 }
+.clap-hand { flex: none; overflow: visible; }
 .clap-hand.left {
   transform-origin: 85% 90%;
   animation: clap-left .42s ease-in-out infinite alternate;
@@ -389,7 +392,7 @@ body {
   to { transform: scaleX(-1) rotate(7deg) translateX(3px); }
 }
 .clap-spark {
-  width: 10px; height: 10px; border-radius: 50%;
+  width: 18px; height: 18px; flex: none; border-radius: 50%;
   background: radial-gradient(circle, #fff3c4 0%, rgba(212,175,55,.85) 45%, transparent 72%);
   animation: clap-spark .42s ease-in-out infinite alternate;
 }
