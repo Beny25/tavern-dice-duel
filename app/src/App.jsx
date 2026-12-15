@@ -734,7 +734,7 @@ function TieHandshake() {
 // Shown once per settled duel the player took part in. The dice spin as
 // motion, then land on the exact faces DuelResult returned — the outcome
 // text is decided by the realm's sub-status, never by the animation.
-function ResultCelebration({ duel, result, verified, address, onClose }) {
+function ResultCelebration({ duel, result, verified, address, onClose, onRematch }) {
   const reduced = usePrefersReducedMotion();
   const [landed, setLanded] = useState(reduced);
   const iAmC = duel.challenger === address;
@@ -846,9 +846,16 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
             )}
             <p className="celebration-detail">{outcome.label} · Duel #{duel.id}</p>
             {verified && <p className="verified-badge"><CheckIcon /> Verified locally — dice recomputed from both secrets</p>}
-            <button className="btn gold celebration-back" onClick={onClose}>
-              BACK TO TAVERN
-            </button>
+            <div className="celebration-actions">
+              {onRematch && duel.opponent && (
+                <button className="btn gold celebration-rematch" onClick={onRematch}>
+                  REMATCH · {ugnotToGnot(duel.stake)} GNOT
+                </button>
+              )}
+              <button className="btn ghost celebration-back" onClick={onClose}>
+                BACK TO TAVERN
+              </button>
+            </div>
           </>
         )}
       </div>
@@ -1298,14 +1305,44 @@ export default function App() {
     setBackup({ kind, secret, proceed });
   }
 
-  async function createDuel() {
+  function closeCelebration() {
+    if (!celebration) return;
+    try {
+      const key = `tdd-celebrated:${address}`;
+      const seen = JSON.parse(localStorage.getItem(key) || '[]');
+      if (!seen.includes(celebration.id)) {
+        localStorage.setItem(key, JSON.stringify([...seen, celebration.id]));
+      }
+    } catch { /* storage unavailable */ }
+    setCelebration(null);
+  }
+
+  // Rematch: open a fresh duel at the same stake with a new secret.
+  // The realm's OpenDuel has no designated-opponent parameter, so the
+  // rematch is a public open duel — the previous opponent joins it like
+  // any open duel (anyone else could accept first). House bets have no
+  // result popup, so rematch only exists for PvP duels; without a
+  // connected wallet the popup never shows in the first place.
+  function rematchDuel(duel) {
     if (isMobile) return toast('error', MOBILE_MSG);
-    const stake = gnotToUgnot(stakeInput);
+    if (!address) return toast('error', 'Connect your Adena wallet first.');
+    if (busy || backup) return toast('error', 'Wait for the current transaction first.');
+    const opponent = duel.challenger === address ? duel.opponent : duel.challenger;
+    closeCelebration();
+    setTab('pvp');
+    setStakeInput(ugnotToGnot(duel.stake));
+    createDuel(duel.stake, opponent);
+  }
+
+  async function createDuel(stakeOverride, rematchOpponent) {
+    if (isMobile) return toast('error', MOBILE_MSG);
+    if (!address) return toast('error', 'Connect your Adena wallet first.');
+    const stake = stakeOverride ?? gnotToUgnot(stakeInput);
     if (!(stake > 0)) return toast('error', 'Enter a positive stake.');
     withBackup('duel', async (secret) => {
       savePendingSecret('duel', address, secret);
       const commitment = await commitOf(secret);
-      const res = await runTx('Open duel', () =>
+      const res = await runTx(rematchOpponent ? 'Open rematch duel' : 'Open duel', () =>
         callRealm({ from: address, func: 'OpenDuel', args: [stake, commitment], send: `${stake}ugnot` }),
       );
       if (res) {
@@ -1313,7 +1350,12 @@ export default function App() {
         if (id) {
           saveSecret('duel', id, address, secret);
           clearPendingSecret('duel', address);
-          toast('ok', `Duel #${id} is open. Secret saved in this browser.`);
+          toast(
+            'ok',
+            rematchOpponent
+              ? `Rematch duel #${id} is open at ${ugnotToGnot(stake)} GNOT — tell ${shortAddr(rematchOpponent)} to join before the window closes.`
+              : `Duel #${id} is open. Secret saved in this browser.`,
+          );
         } else {
           toast('error', 'Duel opened but id not returned — check the list and keep your backup secret.');
         }
@@ -1559,7 +1601,7 @@ export default function App() {
                 Stake (GNOT)
                 <input value={stakeInput} onChange={(e) => setStakeInput(e.target.value)} inputMode="decimal" />
               </label>
-              <button className="btn gold" onClick={createDuel} disabled={busy || !!backup || !address || isMobile}>
+              <button className="btn gold" onClick={() => createDuel()} disabled={busy || !!backup || !address || isMobile}>
                 Open a duel
               </button>
             </div>
@@ -2061,6 +2103,10 @@ export default function App() {
           verified={false}
           address="preview-me"
           onClose={() => setPreview(null)}
+          onRematch={() => {
+            setPreview(null);
+            toast('ok', 'Preview only — connect your wallet and finish a real duel to rematch.');
+          }}
         />
       )}
 
@@ -2070,16 +2116,8 @@ export default function App() {
           result={duelResults[celebration.id]}
           verified={!!verified[`duel:${celebration.id}`]}
           address={address}
-          onClose={() => {
-            try {
-              const key = `tdd-celebrated:${address}`;
-              const seen = JSON.parse(localStorage.getItem(key) || '[]');
-              if (!seen.includes(celebration.id)) {
-                localStorage.setItem(key, JSON.stringify([...seen, celebration.id]));
-              }
-            } catch { /* storage unavailable */ }
-            setCelebration(null);
-          }}
+          onClose={closeCelebration}
+          onRematch={() => rematchDuel(celebration)}
         />
       )}
 
