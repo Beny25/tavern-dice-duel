@@ -1082,6 +1082,11 @@ export default function App() {
   // refresh failed. The game itself settles on-chain either way.
   const [rpcStatus, setRpcStatus] = useState('ok');
   const [rolling, setRolling] = useState({});
+  // Duels whose reveal tx was sent but is not yet seen on-chain. While
+  // pending, the card shows a confirming state instead of the reveal
+  // button; cleared when the chain shows my reveal / settlement, or
+  // when verification times out (button returns with an honest toast).
+  const [pendingReveals, setPendingReveals] = useState({});
   const [showGetGnot, setShowGetGnot] = useState(false);
   const [showIntro, setShowIntro] = useState(
     () => typeof window !== 'undefined' && !localStorage.getItem(INTRO_KEY),
@@ -1232,13 +1237,25 @@ export default function App() {
     }
   }, [address, toast]);
 
+  const hasMatchedDuelRef = useRef(false);
+  useEffect(() => {
+    hasMatchedDuelRef.current = myDuels.some((d) => d.status === 1);
+  }, [myDuels]);
   useEffect(() => {
     refresh();
     // Pause chain polling while the tab is hidden (saves RPC + renders);
-    // refresh immediately when the player comes back.
+    // refresh immediately when the player comes back. Poll faster while
+    // one of my duels is matched (reveal/settle pending) so the reveal
+    // button and result popup track the chain without a long lag.
+    let last = Date.now();
     const t = setInterval(() => {
-      if (!document.hidden) refresh();
-    }, 12000);
+      if (document.hidden) return;
+      const delay = hasMatchedDuelRef.current ? 4000 : 12000;
+      if (Date.now() - last >= delay) {
+        last = Date.now();
+        refresh();
+      }
+    }, 2000);
     const onVisible = () => {
       if (!document.hidden) refresh();
     };
@@ -1290,7 +1307,7 @@ export default function App() {
     }
   }
 
-  async function runTx(label, fn) {
+  async function runTx(label, fn, opts = {}) {
     if (isMobile) {
       toast('error', t(MOBILE_MSG));
       return null;
@@ -1303,7 +1320,12 @@ export default function App() {
     toast('pending', t('{label} — approve in Adena…', { label }));
     try {
       const res = await fn();
-      toast('ok', `${t('{label} confirmed', { label })}${res.hash ? ` · ${res.hash.slice(0, 12)}…` : ''}`);
+      // Adena resolving only means the tx was broadcast; callers that
+      // verify the on-chain effect themselves (reveal) suppress this
+      // toast so "confirmed" is never claimed before the chain agrees.
+      if (!opts.quietSuccess) {
+        toast('ok', `${t('{label} confirmed', { label })}${res.hash ? ` · ${res.hash.slice(0, 12)}…` : ''}`);
+      }
       await refresh();
       return res;
     } catch (e) {
@@ -1466,11 +1488,45 @@ export default function App() {
     }
     const key = `duel:${duel.id}`;
     setRolling((r) => ({ ...r, [key]: true }));
-    const res = await runTx(t('Reveal duel #{id}', { id: duel.id }), () =>
-      callRealm({ from: address, func: 'Reveal', args: [duel.id, secret] }),
+    const res = await runTx(
+      t('Reveal duel #{id}', { id: duel.id }),
+      () => callRealm({ from: address, func: 'Reveal', args: [duel.id, secret] }),
+      { quietSuccess: true },
     );
     setRolling((r) => ({ ...r, [key]: false }));
-    if (res) clearPendingSecret('duel', address);
+    if (!res) return;
+    clearPendingSecret('duel', address);
+    // Verify the reveal actually landed on-chain before claiming
+    // success: Adena can resolve on broadcast while the tx still
+    // fails or lags, which used to leave the reveal button showing
+    // with no explanation. While verifying, the card hides the
+    // button and shows a confirming state.
+    setPendingReveals((p) => ({ ...p, [duel.id]: true }));
+    const iAmC = duel.challenger === address;
+    let landed = false;
+    for (let i = 0; i < 12 && !landed; i += 1) {
+      try {
+        const d = await getDuel(duel.id);
+        landed = d.status === 2 || (iAmC ? d.revealedC : d.revealedO);
+      } catch {
+        /* transient RPC failure — keep polling */
+      }
+      if (!landed) await new Promise((r) => setTimeout(r, 3000));
+    }
+    setPendingReveals((p) => {
+      const next = { ...p };
+      delete next[duel.id];
+      return next;
+    });
+    await refresh();
+    if (landed) {
+      toast('ok', t('Reveal confirmed on-chain for duel #{id}.', { id: duel.id }));
+    } else {
+      toast(
+        'error',
+        t('Reveal for duel #{id} was sent but is not on-chain yet — if the button is still there, reveal again.', { id: duel.id }),
+      );
+    }
   }
 
   async function restoreSecret(kind, id) {
@@ -1732,6 +1788,7 @@ export default function App() {
                 {myDuels.map((d) => {
                   const iAmC = d.challenger === address;
                   const myRevealed = iAmC ? d.revealedC : d.revealedO;
+                  const revealPending = !!pendingReveals[d.id] && !myRevealed;
                   const left = blocksLeft(d.deadline);
                   return (
                     <article className="card" key={d.id}>
@@ -1770,7 +1827,19 @@ export default function App() {
                           />
                         </>
                       )}
-                      {d.status === 1 && !myRevealed && left > 0 && (
+                      {d.status === 1 && revealPending && (
+                        <>
+                          <WaitingRattle />
+                          <WaitingState
+                            label={t("Reveal sent — waiting for on-chain confirmation…")}
+                            deadline={d.deadline}
+                            height={height}
+                            heightAt={heightAt}
+                            expiredLabel={t("Reveal window closed — timeout claimable")}
+                          />
+                        </>
+                      )}
+                      {d.status === 1 && !myRevealed && !revealPending && left > 0 && (
                         <WaitingState
                           label={t("Matched — reveal before the deadline")}
                           deadline={d.deadline}
@@ -1807,7 +1876,7 @@ export default function App() {
                           label={duelOutcome(duelResults[d.id], d, address).label}
                         />
                       ) : null}
-                      {d.status === 1 && !myRevealed && left > 0 && (
+                      {d.status === 1 && !myRevealed && !revealPending && left > 0 && (
                         <>
                           <button className="btn gold" disabled={busy || isMobile} onClick={() => revealDuel(d)}>{t('Reveal my secret')}</button>
                           <button className="btn ghost small" onClick={() => restoreSecret('duel', d.id)}>{t('Restore secret')}</button>

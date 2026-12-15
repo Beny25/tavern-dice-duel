@@ -138,6 +138,12 @@ const ID = {
   'Searching for opponent…': 'Mencari lawan…',
   'Accept window closed — stake refundable': 'Jendela accept tutup — stake bisa direfund',
   'Waiting for opponent to reveal…': 'Menunggu lawan reveal…',
+  'Reveal sent — waiting for on-chain confirmation…':
+    'Reveal terkirim — menunggu konfirmasi on-chain…',
+  'Reveal confirmed on-chain for duel #{id}.':
+    'Reveal duel #{id} terkonfirmasi on-chain.',
+  'Reveal for duel #{id} was sent but is not on-chain yet — if the button is still there, reveal again.':
+    'Reveal duel #{id} terkirim tapi belum masuk on-chain — kalau tombolnya masih ada, reveal lagi ya.',
   'Reveal window closed — timeout claimable': 'Jendela reveal tutup — timeout bisa diklaim',
   'Matched — reveal before the deadline': 'Sudah matched — reveal sebelum deadline',
   'Waiting for the house to reveal…': 'Menunggu house reveal…',
