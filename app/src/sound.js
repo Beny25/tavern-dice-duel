@@ -322,3 +322,159 @@ export function playTie() {
     // cosmetic only
   }
 }
+
+// ---- Tavern background music (synthesized loop, no audio file) ----
+// A light 6/8 tavern jig in D dorian: plucked melody + soft bass +
+// shaker, scheduled with a lookahead timer so it loops seamlessly.
+// Volume-only control, default 0 = silent (autoplay policy + courtesy):
+// raising the slider starts it; a remembered volume above 0 resumes on
+// the first pointer gesture. Separate from the dice-sound toggle.
+// Best-effort: any failure fails silently.
+const MUSIC_KEY = 'tdd-music-volume';
+let musicVolume = null; // 0..1, lazily read from storage
+
+// Volume-only control (no mute button): 0 = silent. Default 0, so the
+// tavern is quiet until the player raises the slider themselves.
+export function getMusicVolume() {
+  if (musicVolume !== null) return musicVolume;
+  try {
+    const v = parseFloat(window.localStorage.getItem(MUSIC_KEY));
+    musicVolume = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
+  } catch {
+    musicVolume = 0;
+  }
+  return musicVolume;
+}
+
+export function setMusicVolume(v) {
+  musicVolume = Math.max(0, Math.min(1, v));
+  try {
+    window.localStorage.setItem(MUSIC_KEY, String(musicVolume));
+  } catch {
+    // storage unavailable — volume just will not persist
+  }
+  if (musicGain && ctx) {
+    try {
+      musicGain.gain.cancelScheduledValues(ctx.currentTime);
+      musicGain.gain.setTargetAtTime(0.55 * musicVolume, ctx.currentTime, 0.08);
+    } catch {
+      // cosmetic only
+    }
+  }
+  return musicVolume;
+}
+
+const midi = (m) => 440 * Math.pow(2, (m - 69) / 12);
+// 4 bars of 6/8 (24 eighth-note steps): Dm | Bb | F | A
+const MUSIC_MELODY = [
+  74, 69, 65, 69, 74, 72,
+  70, 74, 77, 74, 70, 69,
+  72, 69, 65, 69, 72, 74,
+  73, 69, 64, 69, 73, 76,
+];
+const MUSIC_BASS = [38, 46, 41, 45]; // D2 Bb2 F2 A2 roots, one per bar
+const MUSIC_STEP_S = 0.29; // eighth note at a relaxed jig tempo
+
+let musicTimer = null;
+let musicGain = null;
+let musicStep = 0;
+let musicNextTime = 0;
+
+export function isMusicPlaying() {
+  return musicTimer !== null;
+}
+
+function musicPluck(ac, when, freq, vol, dur) {
+  const osc = ac.createOscillator();
+  osc.type = 'triangle';
+  osc.frequency.value = freq;
+  const harm = ac.createOscillator();
+  harm.type = 'sine';
+  harm.frequency.value = freq * 2;
+  const gain = ac.createGain();
+  gain.gain.setValueAtTime(0.0001, when);
+  gain.gain.exponentialRampToValueAtTime(vol, when + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.001, when + dur);
+  const hGain = ac.createGain();
+  hGain.gain.value = 0.25;
+  osc.connect(gain);
+  harm.connect(hGain).connect(gain);
+  gain.connect(musicGain);
+  osc.start(when);
+  harm.start(when);
+  osc.stop(when + dur + 0.05);
+  harm.stop(when + dur + 0.05);
+}
+
+function musicShaker(ac, when, vol) {
+  const src = ac.createBufferSource();
+  src.buffer = sharedNoise(ac);
+  const filter = ac.createBiquadFilter();
+  filter.type = 'highpass';
+  filter.frequency.value = 6000;
+  const gain = ac.createGain();
+  gain.gain.setValueAtTime(vol, when);
+  gain.gain.exponentialRampToValueAtTime(0.001, when + 0.05);
+  src.connect(filter).connect(gain).connect(musicGain);
+  src.start(when);
+  src.stop(when + 0.07);
+}
+
+function musicSchedule() {
+  const ac = ctx;
+  if (!ac || !musicGain) return;
+  while (musicNextTime < ac.currentTime + 0.7) {
+    const step = musicStep % MUSIC_MELODY.length;
+    const bar = Math.floor(step / 6);
+    const inBar = step % 6;
+    const when = Math.max(musicNextTime, ac.currentTime + 0.02);
+    musicPluck(ac, when, midi(MUSIC_MELODY[step]), inBar === 0 ? 0.11 : 0.085, 0.5);
+    if (inBar === 0) musicPluck(ac, when, midi(MUSIC_BASS[bar]), 0.14, 0.9);
+    if (inBar === 3) musicPluck(ac, when, midi(MUSIC_BASS[bar] + 7), 0.1, 0.7);
+    if (inBar % 3 === 0) musicShaker(ac, when, 0.035);
+    else if (inBar % 3 === 2) musicShaker(ac, when, 0.018);
+    musicStep += 1;
+    musicNextTime += MUSIC_STEP_S;
+  }
+}
+
+export function startMusic() {
+  if (musicTimer !== null) return true;
+  try {
+    const ac = audioCtx();
+    if (!ac) return false;
+    if (ac.state === 'suspended') void ac.resume();
+    musicGain = ac.createGain();
+    musicGain.gain.setValueAtTime(0.0001, ac.currentTime);
+    musicGain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.55 * getMusicVolume()), ac.currentTime + 0.8);
+    musicGain.connect(ac.destination);
+    musicStep = 0;
+    musicNextTime = ac.currentTime + 0.06;
+    musicSchedule();
+    musicTimer = setInterval(musicSchedule, 250);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function stopMusic() {
+  if (musicTimer !== null) {
+    clearInterval(musicTimer);
+    musicTimer = null;
+  }
+  if (musicGain && ctx) {
+    const gain = musicGain;
+    musicGain = null;
+    try {
+      gain.gain.cancelScheduledValues(ctx.currentTime);
+      gain.gain.setValueAtTime(gain.gain.value, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
+      setTimeout(() => {
+        try { gain.disconnect(); } catch { /* already gone */ }
+      }, 450);
+    } catch {
+      // cosmetic only
+    }
+  }
+}

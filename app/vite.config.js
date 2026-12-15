@@ -4,6 +4,17 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   base: process.env.VITE_BASE || '/',
+  build: {
+    target: 'es2020',
+    modulePreload: { polyfill: false },
+    rollupOptions: {
+      output: {
+        // React in its own long-lived chunk: app updates then only
+        // re-download the small app chunk, vendor stays cached.
+        manualChunks: (id) => (id.includes('node_modules/react') ? 'vendor' : undefined),
+      },
+    },
+  },
   plugins: [
     react(),
     {

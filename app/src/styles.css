@@ -680,6 +680,10 @@ input:focus { outline: 1px solid var(--gold-dim); }
 .celebration-trophy .icon { filter: drop-shadow(0 0 12px rgba(212, 175, 55, .55)); }
 .sound-toggle { display: inline-flex; align-items: center; justify-content: center; color: var(--gold-2); }
 .sound-toggle:hover { color: var(--gold); }
+.music-volume { display: inline-flex; align-items: center; gap: 6px; color: var(--gold-2); cursor: default; }
+.music-volume input[type="range"] { width: 72px; accent-color: var(--gold); cursor: pointer; }
+.lang-toggle { font-weight: bold; color: var(--gold-2); min-width: 44px; justify-content: center; }
+.lang-toggle:hover { color: var(--gold); }
 .verified-badge { display: flex; align-items: center; gap: 5px; }
 .icon-check { vertical-align: 0; }
 

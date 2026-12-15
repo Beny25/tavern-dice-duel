@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { isSoundEnabled, playDiceClack, playErrorBuzz, playIntroJingle, playTie, playWin, setSoundEnabled, startWaitingRattle, stopIntroJingle, stopWaitingRattle, unlockAudio } from './sound.js';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { getMusicVolume, isMusicPlaying, isSoundEnabled, playDiceClack, playErrorBuzz, playIntroJingle, playTie, playWin, setMusicVolume, setSoundEnabled, startMusic, startWaitingRattle, stopIntroJingle, stopMusic, stopWaitingRattle, unlockAudio } from './sound.js';
+import { getInitialLang, saveLang, setCurrentLang, t } from './i18n.js';
 import {
   adenaAvailable,
   betCommitment,
@@ -66,6 +67,17 @@ function SoundIcon({ on, size = 19 }) {
   );
 }
 
+function MusicIcon({ on, size = 19 }) {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M9 18V6l10-2v11" />
+      <circle cx="6.5" cy="18" r="2.5" />
+      <circle cx="16.5" cy="15" r="2.5" />
+      {!on && <path d="M3 3l18 18" />}
+    </svg>
+  );
+}
+
 function TrophyIcon({ size = 46 }) {
   return (
     <svg className="icon" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -87,7 +99,7 @@ function CheckIcon({ size = 13 }) {
   );
 }
 
-const STATUS_LABEL = ['Open', 'In reveal', 'Settled'];
+const STATUS_LABEL = ['Open', 'In reveal', t('Settled')];
 const BET_LABEL = ['Low (2–6)', 'Seven', 'High (8–12)'];
 const BET_MULT = ['2.3×', '5.7×', '2.3×'];
 
@@ -157,7 +169,7 @@ function Die({ delay }) {
   );
 }
 
-function StaticDie({ value, big, tone }) {
+const StaticDie = memo(function StaticDie({ value, big, tone }) {
   return (
     <span className={`${big ? 'static-die big' : 'static-die'}${tone === 'violet' ? ' tone-violet' : ''}`} aria-label={`Die showing ${value}`}>
       {Array.from({ length: 9 }, (_, i) => (
@@ -165,9 +177,9 @@ function StaticDie({ value, big, tone }) {
       ))}
     </span>
   );
-}
+});
 
-function DiceFaces({ dice, sum, big, tone }) {
+const DiceFaces = memo(function DiceFaces({ dice, sum, big, tone }) {
   if (!dice) return null;
   return (
     <span className="dice-faces">
@@ -176,7 +188,7 @@ function DiceFaces({ dice, sum, big, tone }) {
       {sum != null && <span className="dice-sum">= {sum}</span>}
     </span>
   );
-}
+});
 
 // Cube rotation that brings each value to the front, for the DIE_FACES
 // layout above (front 1, back 6, right 3, left 4, top 5, bottom 2 —
@@ -432,7 +444,7 @@ function DicePair({ state, sum, label, dice }) {
 
   if (phase === 'rolling' && state === 'rolling') {
     return (
-      <div className="dice-pair" role="status" aria-label="Dice rolling">
+      <div className="dice-pair" role="status" aria-label={t("Dice rolling")}>
         {reduced ? (
           <>
             <span className="dice-token" aria-hidden="true"><DiceIcon size={27} /></span>
@@ -449,7 +461,7 @@ function DicePair({ state, sum, label, dice }) {
   }
   if (phase === 'settling' && hasDice) {
     return (
-      <div className={`dice-pair settled ${state}`} role="status" aria-label="Dice landing">
+      <div className={`dice-pair settled ${state}`} role="status" aria-label={t("Dice landing")}>
         <DiceStage mode="settle" values={dice} onSettled={() => setPhase('settled')} />
         <span className="dice-caption">Landing…</span>
       </div>
@@ -487,16 +499,15 @@ function DemoDice() {
 
   const sum = roll ? roll.values[0] + roll.values[1] : null;
   return (
-    <section className="panel panel-action demo-dice" aria-label="Demo dice, no wallet needed">
+    <section className="panel panel-action demo-dice" aria-label={t("Demo dice, no wallet needed")}>
       <div className="demo-copy">
-        <h2>No wallet? Try the dice</h2>
+        <h2>{t('No wallet? Try the dice')}</h2>
         <p>
-          <strong>Demo only</strong> — a local random roll in your browser.
-          Not on-chain, no wallet needed, no stakes or points. Real duels
-          settle from both players' secrets on Gno.land.
+          <strong>{t('Demo only')}</strong>{' '}
+          {t("— a local random roll in your browser. Not on-chain, no wallet needed, no stakes or points. Real duels settle from both players' secrets on Gno.land.")}
         </p>
         <button className="btn gold demo-btn" onClick={throwDice} disabled={isRolling}>
-          <DiceIcon size={19} /> {isRolling ? 'Throwing…' : roll ? 'Throw again (demo)' : 'Throw the dice (demo)'}
+          <DiceIcon size={19} /> {isRolling ? t('Throwing…') : roll ? t('Throw again (demo)') : t('Throw the dice (demo)')}
         </button>
       </div>
       <div className="demo-stage-wrap">
@@ -519,10 +530,10 @@ function DemoDice() {
         )}
         <div className="demo-result" role="status" aria-live="polite">
           {isRolling
-            ? 'Rolling…'
+            ? t('Rolling…')
             : roll
-              ? `Demo roll: ${roll.values[0]} + ${roll.values[1]} = ${sum}`
-              : 'Tap the button — sound on for the wooden thocks.'}
+              ? t('Demo roll: {a} + {b} = {sum}', { a: roll.values[0], b: roll.values[1], sum })
+              : t('Tap the button — sound on for the wooden thocks.')}
         </div>
       </div>
     </section>
@@ -535,33 +546,33 @@ function duelOutcome(result, duel, address) {
   if (!result) {
     if (duel.winner) {
       return duel.winner === address
-        ? { kind: 'win', label: 'Victory' }
-        : { kind: 'lose', label: 'Defeat' };
+        ? { kind: 'win', label: t('Victory') }
+        : { kind: 'lose', label: t('Defeat') };
     }
-    return { kind: 'neutral', label: 'Settled' };
+    return { kind: 'neutral', label: t('Settled') };
   }
   const iAmC = duel.challenger === address;
   switch (result.result) {
     case 'settled':
       return result.winner === address
-        ? { kind: 'win', label: 'Victory' }
-        : { kind: 'lose', label: 'Defeat' };
+        ? { kind: 'win', label: t('Victory') }
+        : { kind: 'lose', label: t('Defeat') };
     case 'tie':
-      return { kind: 'neutral', label: 'Tie — stakes refunded' };
+      return { kind: 'neutral', label: t('Tie — stakes refunded') };
     case 'timeout-c':
       return iAmC
-        ? { kind: 'win', label: 'Won by timeout — opponent never revealed' }
-        : { kind: 'lose', label: 'Lost by timeout — you never revealed' };
+        ? { kind: 'win', label: t('Won by timeout — opponent never revealed') }
+        : { kind: 'lose', label: t('Lost by timeout — you never revealed') };
     case 'timeout-o':
       return iAmC
-        ? { kind: 'lose', label: 'Lost by timeout — you never revealed' }
-        : { kind: 'win', label: 'Won by timeout — opponent never revealed' };
+        ? { kind: 'lose', label: t('Lost by timeout — you never revealed') }
+        : { kind: 'win', label: t('Won by timeout — opponent never revealed') };
     case 'timeout-none':
-      return { kind: 'neutral', label: 'No reveals — stakes refunded' };
+      return { kind: 'neutral', label: t('No reveals — stakes refunded') };
     case 'cancelled':
-      return { kind: 'neutral', label: 'Cancelled/expired — refunded' };
+      return { kind: 'neutral', label: t('Cancelled/expired — refunded') };
     default:
-      return { kind: 'neutral', label: 'Settled' };
+      return { kind: 'neutral', label: t('Settled') };
   }
 }
 
@@ -569,15 +580,15 @@ function betOutcomeLabel(result) {
   if (!result) return null;
   switch (result.result) {
     case 'win':
-      return { kind: 'win', label: `Won ${ugnotToGnot(result.payout)} GNOT` };
+      return { kind: 'win', label: t('Won {amount} GNOT', { amount: ugnotToGnot(result.payout) }) };
     case 'lose':
-      return { kind: 'lose', label: 'No payout' };
+      return { kind: 'lose', label: t('No payout') };
     case 'house-timeout-win':
-      return { kind: 'win', label: 'House never revealed — full win paid' };
+      return { kind: 'win', label: t('House never revealed — full win paid') };
     case 'refund':
-      return { kind: 'neutral', label: 'Stake refunded' };
+      return { kind: 'neutral', label: t('Stake refunded') };
     case 'forfeit':
-      return { kind: 'lose', label: 'Forfeited — never revealed' };
+      return { kind: 'lose', label: t('Forfeited — never revealed') };
     default:
       return null;
   }
@@ -593,24 +604,24 @@ function BetHistoryCard({ bet, result, verified }) {
   return (
     <article className="card">
       <div className="card-head">
-        <span className="duel-id">Bet #{bet.id}</span>
+        <span className="duel-id">{t('Bet #{id}', { id: bet.id })}</span>
         <span className="stake">{ugnotToGnot(bet.stake)} GNOT</span>
       </div>
-      <div className="row"><span>Round</span><span>#{bet.roundId}</span></div>
-      <div className="row"><span>Type</span><span>{BET_LABEL[bet.betType]}</span></div>
+      <div className="row"><span>{t('Round')}</span><span>#{bet.roundId}</span></div>
+      <div className="row"><span>{t('Type')}</span><span>{t(BET_LABEL[bet.betType])}</span></div>
       <div className="row">
-        <span>Result</span>
-        <span>{pending ? 'Pending' : outcome?.label || 'Settled'}</span>
+        <span>{t('Result')}</span>
+        <span>{pending ? t('Pending') : outcome?.label || t('Settled')}</span>
       </div>
       {result?.dice && (
         <div className="duel-dice-line">
-          <span>Roll</span>
+          <span>{t('Roll')}</span>
           <DiceFaces dice={result.dice} sum={result.sum} />
         </div>
       )}
       {!pending && (
         <div className="row">
-          <span>Payout</span>
+          <span>{t('Payout')}</span>
           <span>{ugnotToGnot(result.payout)} GNOT</span>
         </div>
       )}
@@ -622,7 +633,7 @@ function BetHistoryCard({ bet, result, verified }) {
           label={outcome?.label}
         />
       )}
-      {verified && <p className="verified-badge"><CheckIcon /> Verified locally</p>}
+      {verified && <p className="verified-badge"><CheckIcon />{t('Verified locally')}</p>}
     </article>
   );
 }
@@ -780,14 +791,14 @@ function ResultCelebration({ duel, result, verified, address, onClose, onRematch
   const prize = pot - Math.floor(pot / 100);
 
   return (
-    <div className={`celebration-backdrop ${landed ? `landed ${outcome.kind}` : ''}`} role="dialog" aria-modal="true" aria-label="Duel result">
+    <div className={`celebration-backdrop ${landed ? `landed ${outcome.kind}` : ''}`} role="dialog" aria-modal="true" aria-label={t("Duel result")}>
       {celebrating && <WinCelebrationFx />}
       <div className={`celebration-card ${outcome.kind}`}>
         <button
           type="button"
           className="celebration-close"
           onClick={onClose}
-          aria-label="Close result"
+          aria-label={t("Close result")}
         >
           ×
         </button>
@@ -808,7 +819,7 @@ function ResultCelebration({ duel, result, verified, address, onClose, onRematch
           ) : hasDice ? (
             <>
               <DiceFaces dice={myDice} sum={mySum} big />
-              <span className="celebration-vs">vs</span>
+              <span className="celebration-vs">{t('vs')}</span>
               <DiceFaces dice={oppDice} sum={oppSum} big tone="violet" />
             </>
           ) : (
@@ -825,37 +836,35 @@ function ResultCelebration({ duel, result, verified, address, onClose, onRematch
                     <ClappingHands />
                   </>
                 )}
-                <h2>CONGRATULATIONS — YOU WON!</h2>
-                <p className="celebration-sub">The tavern is yours tonight.</p>
+                <h2>{t('CONGRATULATIONS — YOU WON!')}</h2>
+                <p className="celebration-sub">{t('The tavern is yours tonight.')}</p>
                 <p className="celebration-prize">+{ugnotToGnot(prize)} GNOT</p>
               </>
             )}
             {outcome.kind === 'lose' && (
               <>
                 <div className="celebration-error-icon" aria-hidden="true">!</div>
-                <h2>SORRY, NOT YOUR DAY</h2>
-                <p className="celebration-sub">Luck has another table tonight.</p>
+                <h2>{t('SORRY, NOT YOUR DAY')}</h2>
+                <p className="celebration-sub">{t('Luck has another table tonight.')}</p>
               </>
             )}
             {outcome.kind === 'neutral' && (
               <>
                 <TieHandshake />
                 <h2>{outcome.label}</h2>
-                <p className="celebration-sub">The tavern keeps the peace — stakes returned.</p>
+                <p className="celebration-sub">{t('The tavern keeps the peace — stakes returned.')}</p>
               </>
             )}
-            <p className="celebration-detail">{outcome.label} · Duel #{duel.id}</p>
-            {verified && <p className="verified-badge"><CheckIcon /> Verified locally — dice recomputed from both secrets</p>}
+            <p className="celebration-detail">{t('{label} · Duel #{id}', { label: outcome.label, id: duel.id })}</p>
+            {verified && <p className="verified-badge"><CheckIcon />{t('Verified locally — dice recomputed from both secrets')}</p>}
             <div className="celebration-actions">
               {onRematch && duel.opponent && (
                 <button className="btn gold celebration-rematch" onClick={onRematch}>
-                  REMATCH · {ugnotToGnot(duel.stake)} GNOT
+                  {t('REMATCH · {amount} GNOT', { amount: ugnotToGnot(duel.stake) })}
                 </button>
               )}
               {onNewGame && (
-                <button className="btn ghost celebration-new-game" onClick={onNewGame}>
-                  NEW GAME
-                </button>
+                <button className="btn ghost celebration-new-game" onClick={onNewGame}>{t('NEW GAME')}</button>
               )}
             </div>
           </>
@@ -928,11 +937,11 @@ function WaitingState({ label, deadline, height, heightAt, expiredLabel }) {
 function SearchingState({ acceptDeadline, height, heightAt }) {
   return (
     <WaitingState
-      label="Searching for opponent…"
+      label={t("Searching for opponent…")}
       deadline={acceptDeadline}
       height={height}
       heightAt={heightAt}
-      expiredLabel="Accept window closed — stake refundable"
+      expiredLabel={t("Accept window closed — stake refundable")}
     />
   );
 }
@@ -990,7 +999,7 @@ function IntroCarousel({ onClose }) {
 
   return (
     <div className="modal-backdrop intro-backdrop">
-      <div className="modal intro-modal" role="dialog" aria-label="Introduction">
+      <div className="modal intro-modal" role="dialog" aria-label={t("Introduction")}>
         <div className="intro-dice" aria-hidden="true">
           {rollingStep ? (
             <>
@@ -1002,32 +1011,24 @@ function IntroCarousel({ onClose }) {
           )}
         </div>
         <div className="intro-step-label">
-          Step {step + 1} of {INTRO_STEPS.length}
+          {t('Step {n} of {total}', { n: step + 1, total: INTRO_STEPS.length })}
         </div>
-        <h3>{INTRO_STEPS[step].title}</h3>
-        <p>{INTRO_STEPS[step].body}</p>
+        <h3>{t(INTRO_STEPS[step].title)}</h3>
+        <p>{t(INTRO_STEPS[step].body)}</p>
         <div className="intro-dots" aria-hidden="true">
           {INTRO_STEPS.map((s, i) => (
             <span key={s.title} className={i === step ? 'dot on' : 'dot'} />
           ))}
         </div>
         <div className="modal-actions intro-actions">
-          <button className="btn ghost" onClick={onClose}>
-            Skip
-          </button>
+          <button className="btn ghost" onClick={onClose}>{t('Skip')}</button>
           {step > 0 && (
-            <button className="btn ghost" onClick={() => advance(step - 1)}>
-              Back
-            </button>
+            <button className="btn ghost" onClick={() => advance(step - 1)}>{t('Back')}</button>
           )}
           {last ? (
-            <button className="btn gold intro-play" onClick={onClose}>
-              PLAY
-            </button>
+            <button className="btn gold intro-play" onClick={onClose}>{t('PLAY')}</button>
           ) : (
-            <button className="btn gold" onClick={() => advance(step + 1)}>
-              Next
-            </button>
+            <button className="btn gold" onClick={() => advance(step + 1)}>{t('Next')}</button>
           )}
         </div>
       </div>
@@ -1091,6 +1092,9 @@ export default function App() {
     } catch { return null; }
   });
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
+  const [lang, setLang] = useState(() => getInitialLang());
+  setCurrentLang(lang);
+  const [musicVol, setMusicVol] = useState(() => getMusicVolume());
   const isMobile = useIsMobile();
   const toastId = useRef(0);
 
@@ -1198,7 +1202,7 @@ export default function App() {
       setRpcStatus('ok');
     } catch (e) {
       setRpcStatus('error');
-      toast('error', `Chain read failed: ${e.message}`);
+      toast('error', t('Chain read failed: {msg}', { msg: e.message }));
     } finally {
       clearTimeout(slowTimer);
       setLoading(false);
@@ -1207,8 +1211,19 @@ export default function App() {
 
   useEffect(() => {
     refresh();
-    const t = setInterval(refresh, 12000);
-    return () => clearInterval(t);
+    // Pause chain polling while the tab is hidden (saves RPC + renders);
+    // refresh immediately when the player comes back.
+    const t = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 12000);
+    const onVisible = () => {
+      if (!document.hidden) refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [refresh]);
 
   useEffect(() => {
@@ -1237,14 +1252,14 @@ export default function App() {
 
   async function onConnect() {
     if (isMobile) {
-      toast('error', MOBILE_MSG);
+      toast('error', t(MOBILE_MSG));
       return;
     }
     try {
       setBusy(true);
       const addr = await connectAdena();
       setAddress(addr);
-      toast('ok', `Connected ${shortAddr(addr)}`);
+      toast('ok', t('Connected {addr}', { addr: shortAddr(addr) }));
     } catch (e) {
       toast('error', e.message);
     } finally {
@@ -1254,22 +1269,22 @@ export default function App() {
 
   async function runTx(label, fn) {
     if (isMobile) {
-      toast('error', MOBILE_MSG);
+      toast('error', t(MOBILE_MSG));
       return null;
     }
     if (!address) {
-      toast('error', 'Connect your Adena wallet first.');
+      toast('error', t('Connect your Adena wallet first.'));
       return null;
     }
     setBusy(true);
-    toast('pending', `${label} — approve in Adena…`);
+    toast('pending', t('{label} — approve in Adena…', { label }));
     try {
       const res = await fn();
-      toast('ok', `${label} confirmed${res.hash ? ` · ${res.hash.slice(0, 12)}…` : ''}`);
+      toast('ok', `${t('{label} confirmed', { label })}${res.hash ? ` · ${res.hash.slice(0, 12)}…` : ''}`);
       await refresh();
       return res;
     } catch (e) {
-      toast('error', `${label} failed: ${e.message}`);
+      toast('error', t('{label} failed: {msg}', { label, msg: e.message }));
       return null;
     } finally {
       setBusy(false);
@@ -1326,9 +1341,9 @@ export default function App() {
   // result popup, so rematch only exists for PvP duels; without a
   // connected wallet the popup never shows in the first place.
   function rematchDuel(duel) {
-    if (isMobile) return toast('error', MOBILE_MSG);
-    if (!address) return toast('error', 'Connect your Adena wallet first.');
-    if (busy || backup) return toast('error', 'Wait for the current transaction first.');
+    if (isMobile) return toast('error', t(MOBILE_MSG));
+    if (!address) return toast('error', t('Connect your Adena wallet first.'));
+    if (busy || backup) return toast('error', t('Wait for the current transaction first.'));
     const opponent = duel.challenger === address ? duel.opponent : duel.challenger;
     closeCelebration();
     setTab('pvp');
@@ -1351,14 +1366,14 @@ export default function App() {
   }
 
   async function createDuel(stakeOverride, rematchOpponent) {
-    if (isMobile) return toast('error', MOBILE_MSG);
-    if (!address) return toast('error', 'Connect your Adena wallet first.');
+    if (isMobile) return toast('error', t(MOBILE_MSG));
+    if (!address) return toast('error', t('Connect your Adena wallet first.'));
     const stake = stakeOverride ?? gnotToUgnot(stakeInput);
-    if (!(stake > 0)) return toast('error', 'Enter a positive stake.');
+    if (!(stake > 0)) return toast('error', t('Enter a positive stake.'));
     withBackup('duel', async (secret) => {
       savePendingSecret('duel', address, secret);
       const commitment = await commitOf(secret);
-      const res = await runTx(rematchOpponent ? 'Open rematch duel' : 'Open duel', () =>
+      const res = await runTx(rematchOpponent ? t('Open rematch duel') : t('Open duel'), () =>
         callRealm({ from: address, func: 'OpenDuel', args: [stake, commitment], send: `${stake}ugnot` }),
       );
       if (res) {
@@ -1369,11 +1384,11 @@ export default function App() {
           toast(
             'ok',
             rematchOpponent
-              ? `Rematch duel #${id} is open at ${ugnotToGnot(stake)} GNOT — tell ${shortAddr(rematchOpponent)} to join before the window closes.`
-              : `Duel #${id} is open. Secret saved in this browser.`,
+              ? t('Rematch duel #{id} is open at {amount} GNOT — tell {addr} to join before the window closes.', { id, amount: ugnotToGnot(stake), addr: shortAddr(rematchOpponent) })
+              : t('Duel #{id} is open. Secret saved in this browser.', { id }),
           );
         } else {
-          toast('error', 'Duel opened but id not returned — check the list and keep your backup secret.');
+          toast('error', t('Duel opened but id not returned — check the list and keep your backup secret.'));
         }
         await refresh();
       }
@@ -1381,11 +1396,11 @@ export default function App() {
   }
 
   async function joinDuel(duel) {
-    if (isMobile) return toast('error', MOBILE_MSG);
+    if (isMobile) return toast('error', t(MOBILE_MSG));
     withBackup('duel', async (secret) => {
       savePendingSecret('duel', address, secret);
       const commitment = await commitOf(secret);
-      const res = await runTx(`Join duel #${duel.id}`, () =>
+      const res = await runTx(t('Join duel #{id}', { id: duel.id }), () =>
         callRealm({
           from: address,
           func: 'AcceptDuel',
@@ -1396,7 +1411,7 @@ export default function App() {
       if (res) {
         saveSecret('duel', duel.id, address, secret);
         clearPendingSecret('duel', address);
-        toast('ok', 'Matched! Reveal your secret before the deadline.');
+        toast('ok', t('Matched! Reveal your secret before the deadline.'));
         await refresh();
       }
     });
@@ -1404,7 +1419,7 @@ export default function App() {
 
   async function revealDuel(duel) {
     const secret = loadSecret('duel', duel.id, address) || loadPendingSecret('duel', address);
-    if (!secret) return toast('error', 'Secret not found in this browser. Use Restore.');
+    if (!secret) return toast('error', t('Secret not found in this browser. Use Restore.'));
     // Pre-reveal verification (v2): check the secret against the
     // commitment stored on-chain BEFORE broadcasting. A mismatch here
     // means the stored secret is wrong — revealing would brick the
@@ -1415,15 +1430,15 @@ export default function App() {
       if (!stored || mine !== stored) {
         return toast(
           'error',
-          `Secret does not match the on-chain commitment for duel #${duel.id}. Reveal blocked — use Restore with your backup secret.`,
+          t('Secret does not match the on-chain commitment for duel #{id}. Reveal blocked — use Restore with your backup secret.', { id: duel.id }),
         );
       }
     } catch (e) {
-      return toast('error', `Could not verify secret on-chain: ${e.message}`);
+      return toast('error', t('Could not verify secret on-chain: {msg}', { msg: e.message }));
     }
     const key = `duel:${duel.id}`;
     setRolling((r) => ({ ...r, [key]: true }));
-    const res = await runTx(`Reveal duel #${duel.id}`, () =>
+    const res = await runTx(t('Reveal duel #{id}', { id: duel.id }), () =>
       callRealm({ from: address, func: 'Reveal', args: [duel.id, secret] }),
     );
     setRolling((r) => ({ ...r, [key]: false }));
@@ -1431,22 +1446,22 @@ export default function App() {
   }
 
   async function restoreSecret(kind, id) {
-    const secret = window.prompt(`Paste your backup secret for ${kind} #${id}:`);
+    const secret = window.prompt(t('Paste your backup secret for {kind} #{id}:', { kind, id }));
     if (!secret) return;
     saveSecret(kind, id, address, secret.trim());
-    toast('ok', 'Secret restored in this browser.');
+    toast('ok', t('Secret restored in this browser.'));
     refresh();
   }
 
   async function placeBet() {
-    if (isMobile) return toast('error', MOBILE_MSG);
-    if (!house?.round) return toast('error', 'No active house round.');
+    if (isMobile) return toast('error', t(MOBILE_MSG));
+    if (!house?.round) return toast('error', t('No active house round.'));
     const stake = gnotToUgnot(betStake);
-    if (stake < 100) return toast('error', 'Minimum house stake is 100 ugnot.');
+    if (stake < 100) return toast('error', t('Minimum house stake is 100 ugnot.'));
     withBackup('bet', async (secret) => {
       savePendingSecret('bet', address, secret);
       const commitment = await commitOf(secret);
-      const res = await runTx('Place house bet', () =>
+      const res = await runTx(t('Place house bet'), () =>
         callRealm({
           from: address,
           func: 'HouseBet',
@@ -1460,7 +1475,7 @@ export default function App() {
           saveSecret('bet', id, address, secret);
           clearPendingSecret('bet', address);
           saveMyBet(address, id);
-          toast('ok', `Bet #${id} placed. Reveal after betting closes.`);
+          toast('ok', t('Bet #{id} placed. Reveal after betting closes.', { id }));
         }
         await refresh();
       }
@@ -1469,22 +1484,22 @@ export default function App() {
 
   async function revealBet(bet) {
     const secret = loadSecret('bet', bet.id, address) || loadPendingSecret('bet', address);
-    if (!secret) return toast('error', 'Secret not found in this browser. Use Restore.');
+    if (!secret) return toast('error', t('Secret not found in this browser. Use Restore.'));
     // Same pre-reveal verification as PvP, against the bet commitment.
     try {
       const [mine, stored] = await Promise.all([commitOf(secret), betCommitment(bet.id)]);
       if (!stored || mine !== stored) {
         return toast(
           'error',
-          `Secret does not match the on-chain commitment for bet #${bet.id}. Reveal blocked — use Restore with your backup secret.`,
+          t('Secret does not match the on-chain commitment for bet #{id}. Reveal blocked — use Restore with your backup secret.', { id: bet.id }),
         );
       }
     } catch (e) {
-      return toast('error', `Could not verify secret on-chain: ${e.message}`);
+      return toast('error', t('Could not verify secret on-chain: {msg}', { msg: e.message }));
     }
     const key = `bet:${bet.id}`;
     setRolling((r) => ({ ...r, [key]: true }));
-    await runTx(`Reveal bet #${bet.id}`, () =>
+    await runTx(t('Reveal bet #{id}', { id: bet.id }), () =>
       callRealm({ from: address, func: 'PlayerReveal', args: [bet.id, secret] }),
     );
     setRolling((r) => ({ ...r, [key]: false }));
@@ -1496,33 +1511,33 @@ export default function App() {
     // Any pointer gesture unlocks the AudioContext here, inside the
     // handler, so dice clacks during animation frames can actually
     // sound (browsers keep contexts created outside gestures silent).
-    <div className="app" onPointerDownCapture={() => unlockAudio()}>
+    <div
+      className="app"
+      onPointerDownCapture={() => {
+        unlockAudio();
+        if (musicVol > 0 && !isMusicPlaying()) startMusic();
+      }}
+    >
       <header className="topbar">
         <div className="brand">
-          <img className="brand-logo" src={`${import.meta.env.BASE_URL}logo.png`} alt="" width="44" height="44" />
+          <img className="brand-logo" src={`${import.meta.env.BASE_URL}logo-88.webp`} decoding="async" alt="" width="44" height="44" />
           <div>
             <div className="brand-name">Tavern Dice Duel</div>
-            <div className="brand-sub">Provably fair dice · real escrow</div>
+            <div className="brand-sub">{t('Provably fair dice · real escrow')}</div>
           </div>
         </div>
         <nav className="tabs">
-          <button className={tab === 'pvp' ? 'tab active' : 'tab'} onClick={() => setTab('pvp')}>
-            PvP Arena
-          </button>
+          <button className={tab === 'pvp' ? 'tab active' : 'tab'} onClick={() => setTab('pvp')}>{t('PvP Arena')}</button>
           <button className={tab === 'house' ? 'tab tab-house active' : 'tab tab-house'} onClick={() => setTab('house')}>
-            House Table{!HOUSE_ENABLED && <span className="soon-tag">Soon</span>}
+            {t('House Table')}{!HOUSE_ENABLED && <span className="soon-tag">{t('Soon')}</span>}
           </button>
-          <button className={tab === 'history' ? 'tab active' : 'tab'} onClick={() => setTab('history')}>
-            History
-          </button>
-          <button className={tab === 'how' ? 'tab active' : 'tab'} onClick={() => setTab('how')}>
-            How it works
-          </button>
+          <button className={tab === 'history' ? 'tab active' : 'tab'} onClick={() => setTab('history')}>{t('History')}</button>
+          <button className={tab === 'how' ? 'tab active' : 'tab'} onClick={() => setTab('how')}>{t('How it works')}</button>
           <button
             className="tab intro-reopen"
             onClick={() => setShowIntro(true)}
-            title="Replay the intro tour"
-            aria-label="Replay the intro tour"
+            title={t("Replay the intro tour")}
+            aria-label={t("Replay the intro tour")}
           >
             ?
           </button>
@@ -1533,11 +1548,41 @@ export default function App() {
               setSoundOn(next);
               setSoundEnabled(next);
             }}
-            title={soundOn ? 'Mute dice sounds' : 'Unmute dice sounds'}
-            aria-label={soundOn ? 'Mute dice sounds' : 'Unmute dice sounds'}
+            title={soundOn ? t('Mute dice sounds') : t('Unmute dice sounds')}
+            aria-label={soundOn ? t('Mute dice sounds') : t('Unmute dice sounds')}
             aria-pressed={soundOn}
           >
             <SoundIcon on={soundOn} />
+          </button>
+          <span className="tab music-volume" title={t('Music')}>
+            <MusicIcon on={musicVol > 0} />
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value={Math.round(musicVol * 100)}
+              aria-label={t('Music')}
+              onChange={(e) => {
+                const v = Number(e.target.value) / 100;
+                setMusicVol(v);
+                setMusicVolume(v);
+                if (v > 0) startMusic();
+                else stopMusic();
+              }}
+            />
+          </span>
+          <button
+            className="tab lang-toggle"
+            onClick={() => {
+              const next = lang === 'id' ? 'en' : 'id';
+              setLang(next);
+              saveLang(next);
+            }}
+            title={t('Switch language')}
+            aria-label={t('Switch language')}
+          >
+            {lang === 'id' ? 'ID' : 'EN'}
           </button>
         </nav>
         <div className="wallet">
@@ -1546,10 +1591,8 @@ export default function App() {
           <button
             className="btn ghost faucet-btn"
             onClick={() => setShowGetGnot(true)}
-            title="How to buy GNOT on an exchange and withdraw it to your Adena wallet."
-          >
-            Get GNOT
-          </button>
+            title={t("How to buy GNOT on an exchange and withdraw it to your Adena wallet.")}
+          >{t('Get GNOT')}</button>
           {address ? (
             <div className="wallet-info">
               <span className="addr">{shortAddr(address)}</span>
@@ -1557,7 +1600,7 @@ export default function App() {
             </div>
           ) : (
             <button className="btn ghost btn-connect" onClick={onConnect} disabled={busy || isMobile}>
-              {isMobile ? 'Desktop required' : adenaAvailable() ? 'Connect Adena' : 'Install Adena'}
+              {isMobile ? t('Desktop required') : adenaAvailable() ? t('Connect Adena') : t('Install Adena')}
             </button>
           )}
         </div>
@@ -1569,6 +1612,8 @@ export default function App() {
           alt="Tavern Dice Duel — Roll · Challenge · Win on Gno.land"
           width="1600"
           height="686"
+          fetchPriority="high"
+          decoding="async"
         />
       </div>
 
@@ -1576,9 +1621,8 @@ export default function App() {
 
       {isMobile && (
         <div className="mobile-banner" role="note">
-          <strong>Desktop required for gameplay.</strong> Tavern Dice Duel can be explored on
-          mobile, but connecting an Adena wallet and playing require a desktop browser with the
-          Adena extension.
+          <strong>{t('Desktop required for gameplay.')}</strong>{' '}
+          {t('Tavern Dice Duel can be explored on mobile, but connecting an Adena wallet and playing require a desktop browser with the Adena extension.')}
         </div>
       )}
 
@@ -1589,11 +1633,10 @@ export default function App() {
               <span className="rpc-ticker-text" key={i} aria-hidden={i === 1 || undefined}>
                 <strong>
                   {rpcStatus === 'error'
-                    ? 'Mainnet RPC is not responding right now.'
-                    : 'Mainnet RPC is slow right now.'}
+                    ? t('Mainnet RPC is not responding right now.')
+                    : t('Mainnet RPC is slow right now.')}
                 </strong>{' '}
-                The RPC can be slow or stuck sometimes — if loading hangs, refresh in a
-                bit. Duels settle on-chain, so your stakes stay safe either way.
+                {t('The RPC can be slow or stuck sometimes — if loading hangs, refresh in a bit. Duels settle on-chain, so your stakes stay safe either way.')}
                 {'  ·  '}
               </span>
             ))}
@@ -1601,31 +1644,25 @@ export default function App() {
         </div>
       )}
 
-      {loading && <div className="loading">Reading the chain…</div>}
+      {loading && <div className="loading">{t('Reading the chain…')}</div>}
 
       {tab === 'pvp' && (
         <main>
           <section className="panel panel-action hero">
-            <h1>PvP Dice Duel</h1>
+            <h1>{t('PvP Dice Duel')}</h1>
             <p>
-              Both duelists escrow GNOT and commit a secret hash. After both reveal, the dice
-              derive from <em>both</em> secrets — higher two-dice sum takes the pot minus a 1%
-              tavern fee. Ties refund. Never reveal, and your opponent claims the pot.
+              {t('Both duelists escrow GNOT and commit a secret hash. After both reveal, the dice derive from both secrets — higher two-dice sum takes the pot minus a 1% tavern fee. Ties refund. Never reveal, and your opponent claims the pot.')}
             </p>
             <div className="create-row">
-              <label>
-                Stake (GNOT)
-                <input id="pvp-stake-input" value={stakeInput} onChange={(e) => setStakeInput(e.target.value)} inputMode="decimal" />
+              <label>{t('Stake (GNOT)')}<input id="pvp-stake-input" value={stakeInput} onChange={(e) => setStakeInput(e.target.value)} inputMode="decimal" />
               </label>
-              <button className="btn gold" onClick={() => createDuel()} disabled={busy || !!backup || !address || isMobile}>
-                Open a duel
-              </button>
+              <button className="btn gold" onClick={() => createDuel()} disabled={busy || !!backup || !address || isMobile}>{t('Open a duel')}</button>
             </div>
           </section>
 
           <section className="panel panel-list">
-            <h2>Open duels</h2>
-            {openDuels.length === 0 && <p className="muted">None right now — open one above.</p>}
+            <h2>{t('Open duels')}</h2>
+            {openDuels.length === 0 && <p className="muted">{t('None right now — open one above.')}</p>}
             <div className="cards">
               {openDuels.map((d) => {
                 const expired = d.acceptDeadline != null && height > d.acceptDeadline;
@@ -1633,11 +1670,11 @@ export default function App() {
                 return (
                 <article className="card" key={d.id}>
                   <div className="card-head">
-                    <span className="duel-id">Duel #{d.id}</span>
+                    <span className="duel-id">{t('Duel #{id}', { id: d.id })}</span>
                     <span className="stake">{ugnotToGnot(d.stake)} GNOT</span>
                   </div>
-                  <div className="row"><span>Challenger</span><code>{shortAddr(d.challenger)}</code></div>
-                  <div className="row"><span>Status</span><span>{expired ? 'Expired — refundable' : STATUS_LABEL[d.status]}</span></div>
+                  <div className="row"><span>{t('Challenger')}</span><code>{shortAddr(d.challenger)}</code></div>
+                  <div className="row"><span>{t('Status')}</span><span>{expired ? t('Expired — refundable') : t(STATUS_LABEL[d.status])}</span></div>
                   {mine && (
                     <SearchingState acceptDeadline={d.acceptDeadline} height={height} heightAt={heightAt} />
                   )}
@@ -1645,23 +1682,23 @@ export default function App() {
                     <button
                       className={mine ? 'btn gold' : 'btn ghost'}
                       disabled={busy || !address || isMobile}
-                      onClick={() => runTx(`Refund duel #${d.id}`, () =>
+                      onClick={() => runTx(t('Refund duel #{id}', { id: d.id }), () =>
                         callRealm({ from: address, func: 'RefundExpiredDuel', args: [d.id] }))}
                     >
-                      {mine ? 'Claim my refund' : 'Refund challenger'}
+                      {mine ? t('Claim my refund') : t('Refund challenger')}
                     </button>
                   ) : mine ? (
                     <button
                       className="btn ghost"
                       disabled={busy || isMobile}
-                      onClick={() => runTx(`Cancel duel #${d.id}`, () =>
+                      onClick={() => runTx(t('Cancel duel #{id}', { id: d.id }), () =>
                         callRealm({ from: address, func: 'CancelOpenDuel', args: [d.id] }))}
                     >
-                      Cancel &amp; refund
+                      {t('Cancel & refund')}
                     </button>
                   ) : (
                     <button className="btn ghost btn-join" disabled={busy || !!backup || !address || isMobile} onClick={() => joinDuel(d)}>
-                      Join for {ugnotToGnot(d.stake)} GNOT
+                      {t('Join for {amount} GNOT', { amount: ugnotToGnot(d.stake) })}
                     </button>
                   )}
                 </article>
@@ -1672,8 +1709,8 @@ export default function App() {
 
           {address && (
             <section className="panel panel-list">
-              <h2>My duels</h2>
-              {myDuels.length === 0 && <p className="muted">You have no duels yet.</p>}
+              <h2>{t('My duels')}</h2>
+              {myDuels.length === 0 && <p className="muted">{t('You have no duels yet.')}</p>}
               <div className="cards">
                 {myDuels.map((d) => {
                   const iAmC = d.challenger === address;
@@ -1682,11 +1719,11 @@ export default function App() {
                   return (
                     <article className="card" key={d.id}>
                       <div className="card-head">
-                        <span className="duel-id">Duel #{d.id}</span>
+                        <span className="duel-id">{t('Duel #{id}', { id: d.id })}</span>
                         <span className="stake">{ugnotToGnot(d.stake)} GNOT</span>
                       </div>
-                      <div className="row"><span>Opponent</span><code>{shortAddr(iAmC ? d.opponent : d.challenger)}</code></div>
-                      <div className="row"><span>Status</span><span>{STATUS_LABEL[d.status]}</span></div>
+                      <div className="row"><span>{t('Opponent')}</span><code>{shortAddr(iAmC ? d.opponent : d.challenger)}</code></div>
+                      <div className="row"><span>{t('Status')}</span><span>{t(STATUS_LABEL[d.status])}</span></div>
                       {d.status === 0 && iAmC && (
                         <SearchingState acceptDeadline={d.acceptDeadline} height={height} heightAt={heightAt} />
                       )}
@@ -1694,56 +1731,54 @@ export default function App() {
                         <button
                           className="btn gold"
                           disabled={busy || isMobile}
-                          onClick={() => runTx(`Refund duel #${d.id}`, () =>
+                          onClick={() => runTx(t('Refund duel #{id}', { id: d.id }), () =>
                             callRealm({ from: address, func: 'RefundExpiredDuel', args: [d.id] }))}
-                        >
-                          Claim my refund
-                        </button>
+                        >{t('Claim my refund')}</button>
                       )}
                       {d.status === 1 && (
                         <div className="row">
-                          <span>Reveal deadline</span>
-                          <span>{left > 0 ? `${left} blocks left` : 'passed — timeout claimable'}</span>
+                          <span>{t('Reveal deadline')}</span>
+                          <span>{left > 0 ? t('{n} blocks left', { n: left }) : t('passed — timeout claimable')}</span>
                         </div>
                       )}
                       {d.status === 1 && myRevealed && (
                         <>
                           <WaitingRattle />
                           <WaitingState
-                            label="Waiting for opponent to reveal…"
+                            label={t("Waiting for opponent to reveal…")}
                             deadline={d.deadline}
                             height={height}
                             heightAt={heightAt}
-                            expiredLabel="Reveal window closed — timeout claimable"
+                            expiredLabel={t("Reveal window closed — timeout claimable")}
                           />
                         </>
                       )}
                       {d.status === 1 && !myRevealed && left > 0 && (
                         <WaitingState
-                          label="Matched — reveal before the deadline"
+                          label={t("Matched — reveal before the deadline")}
                           deadline={d.deadline}
                           height={height}
                           heightAt={heightAt}
-                          expiredLabel="Reveal window closed — timeout claimable"
+                          expiredLabel={t("Reveal window closed — timeout claimable")}
                         />
                       )}
                       {d.status === 2 && (
                         <div className="row">
-                          <span>Result</span>
+                          <span>{t('Result')}</span>
                           <span>{duelOutcome(duelResults[d.id], d, address).label}</span>
                         </div>
                       )}
                       {d.status === 2 && duelResults[d.id]?.diceC && (
                         <div className="duel-dice-line">
-                          <span>{iAmC ? 'You' : 'Opponent'}</span>
+                          <span>{iAmC ? t('You') : t('Opponent')}</span>
                           <DiceFaces dice={duelResults[d.id].diceC} sum={duelResults[d.id].sumC} tone={iAmC ? undefined : 'violet'} />
-                          <span className="celebration-vs">vs</span>
-                          <span>{iAmC ? 'Opponent' : 'You'}</span>
+                          <span className="celebration-vs">{t('vs')}</span>
+                          <span>{iAmC ? t('Opponent') : t('You')}</span>
                           <DiceFaces dice={duelResults[d.id].diceO} sum={duelResults[d.id].sumO} tone={iAmC ? 'violet' : undefined} />
                         </div>
                       )}
                       {d.status === 2 && verified[`duel:${d.id}`] && (
-                        <p className="verified-badge"><CheckIcon /> Verified locally</p>
+                        <p className="verified-badge"><CheckIcon />{t('Verified locally')}</p>
                       )}
                       {rolling[`duel:${d.id}`] ? (
                         <DicePair state="rolling" />
@@ -1757,19 +1792,17 @@ export default function App() {
                       ) : null}
                       {d.status === 1 && !myRevealed && left > 0 && (
                         <>
-                          <button className="btn gold" disabled={busy || isMobile} onClick={() => revealDuel(d)}>Reveal my secret</button>
-                          <button className="btn ghost small" onClick={() => restoreSecret('duel', d.id)}>Restore secret</button>
+                          <button className="btn gold" disabled={busy || isMobile} onClick={() => revealDuel(d)}>{t('Reveal my secret')}</button>
+                          <button className="btn ghost small" onClick={() => restoreSecret('duel', d.id)}>{t('Restore secret')}</button>
                         </>
                       )}
                       {d.status === 1 && left <= 0 && (
                         <button
                           className="btn gold"
                           disabled={busy || isMobile}
-                          onClick={() => runTx(`Claim timeout #${d.id}`, () =>
+                          onClick={() => runTx(t('Claim timeout #{id}', { id: d.id }), () =>
                             callRealm({ from: address, func: 'ClaimTimeout', args: [d.id] }))}
-                        >
-                          Claim timeout
-                        </button>
+                        >{t('Claim timeout')}</button>
                       )}
                     </article>
                   );
@@ -1783,34 +1816,27 @@ export default function App() {
       {tab === 'house' && (
         <main>
           <section className="panel panel-action hero panel-house">
-            <h1>House Table {!HOUSE_ENABLED && <span className="soon-badge">Coming Soon</span>}</h1>
+            <h1>{t('House Table')} {!HOUSE_ENABLED && <span className="soon-badge">{t('Coming Soon')}</span>}</h1>
             {HOUSE_ENABLED ? (
               <p>
-                Play solo against the tavern bankroll. The house commits its secret before betting
-                opens; your roll derives from both secrets. If the house never reveals, revealed
-                bets win automatically at full payout. House edge ≈ 4.2%, shown in the open.
-                The House Table is testnet-only for now — mainnet is coming soon, once the
-                keeper is ready to guard the table around the clock.
+                {t('Play solo against the tavern bankroll. The house commits its secret before betting opens; your roll derives from both secrets. If the house never reveals, revealed bets win automatically at full payout. House edge ≈ 4.2%, shown in the open. The House Table is testnet-only for now — mainnet is coming soon, once the keeper is ready to guard the table around the clock.')}
               </p>
             ) : (
               <p>
-                The House Table opens on mainnet once the keeper is ready to guard the table
-                around the clock. It is live on testnet only for now — no rounds are being
-                opened, so there is nothing to bet on here yet. PvP duels and the demo dice
-                are open as usual.
+                {t('The House Table opens on mainnet once the keeper is ready to guard the table around the clock. It is live on testnet only for now — no rounds are being opened, so there is nothing to bet on here yet. PvP duels and the demo dice are open as usual.')}
               </p>
             )}
             <div className="stats">
-              <div><span>Bankroll</span><strong>{house ? `${ugnotToGnot(house.bankroll)} GNOT` : '…'}</strong></div>
-              <div><span>Reserved</span><strong>{house ? `${ugnotToGnot(house.reserved)} GNOT` : '…'}</strong></div>
+              <div><span>{t('Bankroll')}</span><strong>{house ? `${ugnotToGnot(house.bankroll)} GNOT` : '…'}</strong></div>
+              <div><span>{t('Reserved')}</span><strong>{house ? `${ugnotToGnot(house.reserved)} GNOT` : '…'}</strong></div>
               <div>
-                <span>Round</span>
-                <strong>{house?.round ? `#${house.round.id} · ${house.round.state}` : 'none active'}</strong>
+                <span>{t('Round')}</span>
+                <strong>{house?.round ? `#${house.round.id} · ${house.round.state}` : t('none active')}</strong>
               </div>
               {house?.round && (
                 <div>
-                  <span>Betting closes</span>
-                  <strong>{Math.max(0, house.round.betDeadline - height)} blocks</strong>
+                  <span>{t('Betting closes')}</span>
+                  <strong>{t('{n} blocks', { n: Math.max(0, house.round.betDeadline - height) })}</strong>
                 </div>
               )}
             </div>
@@ -1818,56 +1844,52 @@ export default function App() {
 
           {HOUSE_ENABLED && (
           <section className="panel panel-action panel-house-action">
-            <h2>Place a bet</h2>
+            <h2>{t('Place a bet')}</h2>
             <div className="bet-types">
               {BET_LABEL.map((label, i) => (
                 <button key={label} className={betType === i ? 'bet-type active' : 'bet-type'} onClick={() => setBetType(i)}>
-                  {label}<small>pays {BET_MULT[i]}</small>
+                  {t(label)}<small>{t('pays {mult}', { mult: BET_MULT[i] })}</small>
                 </button>
               ))}
             </div>
             <div className="create-row">
-              <label>
-                Stake (GNOT)
-                <input value={betStake} onChange={(e) => setBetStake(e.target.value)} inputMode="decimal" />
+              <label>{t('Stake (GNOT)')}<input value={betStake} onChange={(e) => setBetStake(e.target.value)} inputMode="decimal" />
               </label>
               <span className="payout">
-                {betPayout != null ? `Win returns ${ugnotToGnot(betPayout)} GNOT` : ''}
+                {betPayout != null ? t('Win returns {amount} GNOT', { amount: ugnotToGnot(betPayout) }) : ''}
               </span>
-              <button className="btn gold" onClick={placeBet} disabled={busy || !address || !house?.round || isMobile}>
-                Place bet
-              </button>
+              <button className="btn gold" onClick={placeBet} disabled={busy || !address || !house?.round || isMobile}>{t('Place bet')}</button>
             </div>
-            {!house?.round && <p className="muted">The keeper opens rounds regularly — check back in a moment.</p>}
+            {!house?.round && <p className="muted">{t('The keeper opens rounds regularly — check back in a moment.')}</p>}
           </section>
           )}
 
           {address && (
             <section className="panel panel-list">
-              <h2>Active bets</h2>
+              <h2>{t('Active bets')}</h2>
               {myBets.filter((b) => !betResults[b.id] || betResults[b.id].result === 'pending').length === 0 && (
-                <p className="muted">None active right now — settled bets live in Bet history below.</p>
+                <p className="muted">{t('None active right now — settled bets live in Bet history below.')}</p>
               )}
               <div className="cards">
                 {myBets.filter((b) => !betResults[b.id] || betResults[b.id].result === 'pending').map((b) => (
                   <article className="card" key={b.id}>
                     <div className="card-head">
-                      <span className="duel-id">Bet #{b.id}</span>
+                      <span className="duel-id">{t('Bet #{id}', { id: b.id })}</span>
                       <span className="stake">{ugnotToGnot(b.stake)} GNOT</span>
                     </div>
-                    <div className="row"><span>Round</span><span>#{b.roundId}</span></div>
-                    <div className="row"><span>Type</span><span>{BET_LABEL[b.betType]}</span></div>
+                    <div className="row"><span>{t('Round')}</span><span>#{b.roundId}</span></div>
+                    <div className="row"><span>{t('Type')}</span><span>{t(BET_LABEL[b.betType])}</span></div>
                     <div className="row">
-                      <span>Result</span>
-                      <span>{betOutcomeLabel(betResults[b.id])?.label || (b.roll > 0 ? `rolled ${b.roll} · paid ${ugnotToGnot(b.payout)} GNOT` : b.payout > 0 ? `paid ${ugnotToGnot(b.payout)} GNOT` : 'pending')}</span>
+                      <span>{t('Result')}</span>
+                      <span>{betOutcomeLabel(betResults[b.id])?.label || (b.roll > 0 ? t('rolled {roll} · paid {amount} GNOT', { roll: b.roll, amount: ugnotToGnot(b.payout) }) : b.payout > 0 ? t('paid {amount} GNOT', { amount: ugnotToGnot(b.payout) }) : t('pending'))}</span>
                     </div>
                     {betResults[b.id]?.dice && (
                       <div className="duel-dice-line">
-                        <span>Roll</span>
+                        <span>{t('Roll')}</span>
                         <DiceFaces dice={betResults[b.id].dice} sum={betResults[b.id].sum} />
                       </div>
                     )}
-                    {verified[`bet:${b.id}`] && <p className="verified-badge"><CheckIcon /> Verified locally</p>}
+                    {verified[`bet:${b.id}`] && <p className="verified-badge"><CheckIcon />{t('Verified locally')}</p>}
                     {rolling[`bet:${b.id}`] ? (
                       <DicePair state="rolling" />
                     ) : betResults[b.id]?.dice ? (
@@ -1881,7 +1903,7 @@ export default function App() {
                       <DicePair
                         state={b.payout > 0 ? 'win' : 'lose'}
                         sum={b.roll}
-                        label={b.payout > 0 ? `Won ${ugnotToGnot(b.payout)} GNOT` : 'No payout'}
+                        label={b.payout > 0 ? t('Won {amount} GNOT', { amount: ugnotToGnot(b.payout) }) : t('No payout')}
                       />
                     ) : null}
                     {(!betResults[b.id] || betResults[b.id].result === 'pending') && b.roll === 0 && b.payout === 0 && (
@@ -1889,24 +1911,24 @@ export default function App() {
                         <>
                           <WaitingRattle />
                           <WaitingState
-                            label="Waiting for the house to reveal…"
+                            label={t("Waiting for the house to reveal…")}
                             deadline={house?.round?.id === b.roundId ? house.round.revealDeadline : null}
                             height={height}
                             heightAt={heightAt}
-                            expiredLabel="House reveal window closed — settlement pending"
+                            expiredLabel={t("House reveal window closed — settlement pending")}
                           />
                         </>
                       ) : (
                         <>
                           <WaitingState
-                            label="Reveal before the deadline"
+                            label={t("Reveal before the deadline")}
                             deadline={house?.round?.id === b.roundId ? house.round.revealDeadline : null}
                             height={height}
                             heightAt={heightAt}
                             expiredLabel="Reveal window closed — settlement pending"
                           />
-                          <button className="btn gold" disabled={busy || isMobile} onClick={() => revealBet(b)}>Reveal my secret</button>
-                          <button className="btn ghost small" onClick={() => restoreSecret('bet', b.id)}>Restore secret</button>
+                          <button className="btn gold" disabled={busy || isMobile} onClick={() => revealBet(b)}>{t('Reveal my secret')}</button>
+                          <button className="btn ghost small" onClick={() => restoreSecret('bet', b.id)}>{t('Restore secret')}</button>
                         </>
                       )
                     )}
@@ -1917,8 +1939,8 @@ export default function App() {
           )}
           {address && (
             <section className="panel panel-list">
-              <h2>Bet history</h2>
-              {myBets.length === 0 && <p className="muted">Nothing settled yet — your results will live here.</p>}
+              <h2>{t('Bet history')}</h2>
+              {myBets.length === 0 && <p className="muted">{t('Nothing settled yet — your results will live here.')}</p>}
               <div className="cards">
                 {myBets.map((b) => (
                   <BetHistoryCard
@@ -1937,78 +1959,62 @@ export default function App() {
       {tab === 'how' && (
         <main>
           <section className="panel panel-action hero">
-            <h1>How Tavern Dice Duel works</h1>
+            <h1>{t('How Tavern Dice Duel works')}</h1>
             <p>
-              Tavern Dice Duel is a provably fair dice game on Gno.land mainnet. Every stake
-              is escrowed by the on-chain realm — no operator holds your funds, and every roll
-              can be verified by anyone on gnoweb. PvP duels use real GNOT; the House Table
-              is live on testnet only and coming soon on mainnet.
+              {t('Tavern Dice Duel is a provably fair dice game on Gno.land mainnet. Every stake is escrowed by the on-chain realm — no operator holds your funds, and every roll can be verified by anyone on gnoweb. PvP duels use real GNOT; the House Table is live on testnet only and coming soon on mainnet.')}
             </p>
           </section>
 
           <section className="panel panel-list">
-            <h2>The fairness trick: commit, then reveal</h2>
+            <h2>{t('The fairness trick: commit, then reveal')}</h2>
             <p className="muted">
-              Dice on a blockchain need randomness nobody can rig. We use commit–reveal: each
-              player first publishes only a hash (commitment) of a secret generated in their
-              browser. After both sides are locked in, they reveal the secrets, and the dice
-              are derived from <em>both</em> secrets together. Neither side can change their
-              secret after seeing the other's, and neither secret alone decides the roll.
+              {t("Dice on a blockchain need randomness nobody can rig. We use commit–reveal: each player first publishes only a hash (commitment) of a secret generated in their browser. After both sides are locked in, they reveal the secrets, and the dice are derived from both secrets together. Neither side can change their secret after seeing the other's, and neither secret alone decides the roll.")}
             </p>
             <ol className="steps">
-              <li><strong>Commit.</strong> Your secret stays in your browser; only its hash goes on-chain.</li>
-              <li><strong>Escrow.</strong> Both stakes are locked by the realm contract.</li>
-              <li><strong>Reveal.</strong> Secrets are published and checked against the hashes.</li>
-              <li><strong>Settle.</strong> The contract derives the dice and pays the winner automatically.</li>
+              <li><strong>{t('Commit.')}</strong> {t('Your secret stays in your browser; only its hash goes on-chain.')}</li>
+              <li><strong>{t('Escrow.')}</strong> {t('Both stakes are locked by the realm contract.')}</li>
+              <li><strong>{t('Reveal.')}</strong> {t('Secrets are published and checked against the hashes.')}</li>
+              <li><strong>{t('Settle.')}</strong> {t('The contract derives the dice and pays the winner automatically.')}</li>
             </ol>
             <p className="muted">
-              If a player never reveals, the timeout rules decide: the player who revealed
-              claims the pot; if neither reveals, both stakes are refunded.
+              {t('If a player never reveals, the timeout rules decide: the player who revealed claims the pot; if neither reveals, both stakes are refunded.')}
             </p>
           </section>
 
           <section className="panel panel-list">
-            <h2>PvP Arena — player vs player</h2>
+            <h2>{t('PvP Arena — player vs player')}</h2>
             <ol className="steps">
-              <li>Open a duel with a stake, or join an open duel from the list.</li>
-              <li>Back up your secret when prompted — losing it before revealing loses the duel on timeout.</li>
-              <li>Once matched, both players reveal before the deadline (100 blocks).</li>
-              <li>Higher two-dice sum wins the pot minus a 1% tavern fee. Ties refund both stakes.</li>
+              <li>{t('Open a duel with a stake, or join an open duel from the list.')}</li>
+              <li>{t('Back up your secret when prompted — losing it before revealing loses the duel on timeout.')}</li>
+              <li>{t('Once matched, both players reveal before the deadline (100 blocks).')}</li>
+              <li>{t('Higher two-dice sum wins the pot minus a 1% tavern fee. Ties refund both stakes.')}</li>
             </ol>
             <p className="muted">
-              PvP is fully operatorless: there is no house, no bot opponent, and no server that
-              can influence the result. An open duel waits about five minutes (90 blocks) for a
-              real opponent; if nobody accepts in time, the stake becomes refundable by anyone
-              and returns to the challenger in full — your GNOT is never stranded waiting.
-              Before you reveal, the app checks your secret against the commitment stored
-              on-chain, so a wrong secret is caught before it can cost you the duel.
+              {t('PvP is fully operatorless: there is no house, no bot opponent, and no server that can influence the result. An open duel waits about five minutes (90 blocks) for a real opponent; if nobody accepts in time, the stake becomes refundable by anyone and returns to the challenger in full — your GNOT is never stranded waiting. Before you reveal, the app checks your secret against the commitment stored on-chain, so a wrong secret is caught before it can cost you the duel.')}
             </p>
           </section>
 
           <section className="panel panel-list">
-            <h2>House Table — play against the bankroll</h2>
+            <h2>{t('House Table — play against the bankroll')}</h2>
             <ol className="steps">
-              <li>The house commits its secret first, before betting opens.</li>
-              <li>Bet on <strong>Low (2–6)</strong> or <strong>High (8–12)</strong> at 2.3×, or <strong>Seven</strong> at 5.7×.</li>
-              <li>When betting closes, reveal your secret; the house reveals theirs.</li>
-              <li>Your roll derives from both secrets and the round pays out from the bankroll.</li>
+              <li>{t('The house commits its secret first, before betting opens.')}</li>
+              <li>{t('Bet on')} <strong>{t('Low (2–6)')}</strong> {t('or')} <strong>{t('High (8–12)')}</strong> 2.3×, {t('or')} <strong>{t('Seven')}</strong> 5.7×.</li>
+              <li>{t('When betting closes, reveal your secret; the house reveals theirs.')}</li>
+              <li>{t('Your roll derives from both secrets and the round pays out from the bankroll.')}</li>
             </ol>
             <p className="muted">
-              The house edge is about 4.2%, shown in the open. The keeper who runs the house
-              cannot cheat: the house secret is bound by its commitment before you bet, and if
-              the house ever fails to reveal, every revealed bet wins automatically at full
-              payout. Unrevealed bets are refunded.
+              {t('The house edge is about 4.2%, shown in the open. The keeper who runs the house cannot cheat: the house secret is bound by its commitment before you bet, and if the house ever fails to reveal, every revealed bet wins automatically at full payout. Unrevealed bets are refunded.')}
             </p>
           </section>
 
           <section className="panel panel-list">
-            <h2>Good to know</h2>
+            <h2>{t('Good to know')}</h2>
             <ul className="steps">
-              <li>Desktop + the Adena wallet extension are required to play; mobile is read-only.</li>
-              <li>Your secret is generated locally and stored only in your browser — back it up.</li>
-              <li>Every duel, bet, and payout is public on-chain and verifiable on gnoweb.</li>
-              <li>After a duel settles, the app shows both dice pairs and recomputes them locally from the two revealed secrets — look for the “Verified locally” badge.</li>
-              <li>PvP duels run on mainnet with real GNOT — only stake what you can afford to lose. The House Table is coming soon on mainnet.</li>
+              <li>{t('Desktop + the Adena wallet extension are required to play; mobile is read-only.')}</li>
+              <li>{t('Your secret is generated locally and stored only in your browser — back it up.')}</li>
+              <li>{t('Every duel, bet, and payout is public on-chain and verifiable on gnoweb.')}</li>
+              <li>{t('After a duel settles, the app shows both dice pairs and recomputes them locally from the two revealed secrets — look for the “Verified locally” badge.')}</li>
+              <li>{t('PvP duels run on mainnet with real GNOT — only stake what you can afford to lose. The House Table is coming soon on mainnet.')}</li>
             </ul>
           </section>
         </main>
@@ -2017,40 +2023,40 @@ export default function App() {
       {tab === 'history' && (
         <main>
           <section className="panel panel-list">
-            <h2>Recent settled duels</h2>
-            {history.length === 0 && <p className="muted">No settled duels yet.</p>}
+            <h2>{t('Recent settled duels')}</h2>
+            {history.length === 0 && <p className="muted">{t('No settled duels yet.')}</p>}
             <div className="cards">
               {history.map((d) => (
                 <article className="card" key={d.id}>
                   <div className="card-head">
-                    <span className="duel-id">Duel #{d.id}</span>
+                    <span className="duel-id">{t('Duel #{id}', { id: d.id })}</span>
                     <span className="stake">{ugnotToGnot(d.stake)} GNOT</span>
                   </div>
-                  <div className="row"><span>Challenger</span><code>{shortAddr(d.challenger)}</code></div>
-                  <div className="row"><span>Opponent</span><code>{shortAddr(d.opponent)}</code></div>
-                  <div className="row"><span>Pot</span><span>{ugnotToGnot(d.stake * 2)} GNOT</span></div>
+                  <div className="row"><span>{t('Challenger')}</span><code>{shortAddr(d.challenger)}</code></div>
+                  <div className="row"><span>{t('Opponent')}</span><code>{shortAddr(d.opponent)}</code></div>
+                  <div className="row"><span>{t('Pot')}</span><span>{ugnotToGnot(d.stake * 2)} GNOT</span></div>
                   {duelResults[d.id] && (
                     <div className="row">
-                      <span>Result</span>
+                      <span>{t('Result')}</span>
                       <span>{duelResults[d.id].result}</span>
                     </div>
                   )}
                   {duelResults[d.id]?.diceC && (
                     <div className="duel-dice-line">
                       <DiceFaces dice={duelResults[d.id].diceC} sum={duelResults[d.id].sumC} />
-                      <span className="celebration-vs">vs</span>
+                      <span className="celebration-vs">{t('vs')}</span>
                       <DiceFaces dice={duelResults[d.id].diceO} sum={duelResults[d.id].sumO} tone="violet" />
                     </div>
                   )}
-                  {verified[`duel:${d.id}`] && <p className="verified-badge"><CheckIcon /> Verified locally</p>}
+                  {verified[`duel:${d.id}`] && <p className="verified-badge"><CheckIcon />{t('Verified locally')}</p>}
                 </article>
               ))}
             </div>
           </section>
           {address && (
             <section className="panel panel-list">
-              <h2>My house bets</h2>
-              {myBets.length === 0 && <p className="muted">No house bets yet.</p>}
+              <h2>{t('My house bets')}</h2>
+              {myBets.length === 0 && <p className="muted">{t('No house bets yet.')}</p>}
               <div className="cards">
                 {myBets.map((b) => (
                   <BetHistoryCard
@@ -2068,7 +2074,7 @@ export default function App() {
 
       <footer className="footer">
         <div>
-          Realm{' '}
+          {t('Realm')}{' '}
           <a
             href="https://gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3"
             target="_blank"
@@ -2076,11 +2082,10 @@ export default function App() {
           >
             gno.land/r/g1x65…y3vk/taverndice3
           </a>{' '}
-          · PvP live on mainnet with real GNOT · House Table coming soon on mainnet.
+          {t('· PvP live on mainnet with real GNOT · House Table coming soon on mainnet.')}
         </div>
         <div className="footer-rpc-note">
-          Note: the mainnet RPC can be slow or stuck sometimes — if loading hangs, refresh
-          in a bit. Duels settle on-chain.
+          {t('Note: the mainnet RPC can be slow or stuck sometimes — if loading hangs, refresh in a bit. Duels settle on-chain.')}
         </div>
         <div className="footer-links">
           <a href="https://github.com/Beny25/tavern-dice-duel" target="_blank" rel="noopener noreferrer">
@@ -2095,13 +2100,9 @@ export default function App() {
             href="https://wa.me/62816650398?text=Halo%2C%20ada%20masalah%20di%20Tavern%20Dice%20Duel.%0A%0AYang%20terjadi%3A%20%0ADuel%2FBet%20%23%3A%20"
             target="_blank"
             rel="noopener noreferrer"
-          >
-            Any problem?
-          </a>
+          >{t('Any problem?')}</a>
           <span aria-hidden="true">·</span>
-          <button className="footer-link-btn" onClick={() => setShowGetGnot(true)}>
-            Get GNOT
-          </button>
+          <button className="footer-link-btn" onClick={() => setShowGetGnot(true)}>{t('Get GNOT')}</button>
         </div>
       </footer>
 
@@ -2121,7 +2122,7 @@ export default function App() {
           onClose={() => setPreview(null)}
           onRematch={() => {
             setPreview(null);
-            toast('ok', 'Preview only — connect your wallet and finish a real duel to rematch.');
+            toast('ok', t('Preview only — connect your wallet and finish a real duel to rematch.'));
           }}
           onNewGame={() => {
             setPreview(null);
@@ -2156,20 +2157,19 @@ export default function App() {
       {showGetGnot && (
         <div className="modal-backdrop" onClick={() => setShowGetGnot(false)}>
           <div className="modal" role="dialog" aria-label="Get GNOT" onClick={(e) => e.stopPropagation()}>
-            <h3>Get GNOT</h3>
+            <h3>{t('Get GNOT')}</h3>
             <p>
-              PvP duels run on Gno.land mainnet with real GNOT. There is no mainnet faucet —
-              buy GNOT on an exchange, then withdraw it to your Adena wallet.
+              {t('PvP duels run on Gno.land mainnet with real GNOT. There is no mainnet faucet — buy GNOT on an exchange, then withdraw it to your Adena wallet.')}
             </p>
             <ol className="steps">
-              <li>Buy GNOT on an exchange that lists it, for example HTX, MEXC, or KuCoin.</li>
-              <li>Install the Adena wallet extension and copy your Gno.land (g1…) address.</li>
-              <li>Withdraw GNOT from the exchange to that address on the Gno.land network.</li>
-              <li>Double-check the address before confirming — withdrawals cannot be reversed. Withdrawing to your own wallet needs no memo or tag; a memo is only for deposits into an exchange.</li>
-              <li>Wait for the withdrawal to land, connect Adena here, and open a duel.</li>
+              <li>{t('Buy GNOT on an exchange that lists it, for example HTX, MEXC, or KuCoin.')}</li>
+              <li>{t('Install the Adena wallet extension and copy your Gno.land (g1…) address.')}</li>
+              <li>{t('Withdraw GNOT from the exchange to that address on the Gno.land network.')}</li>
+              <li>{t('Double-check the address before confirming — withdrawals cannot be reversed. Withdrawing to your own wallet needs no memo or tag; a memo is only for deposits into an exchange.')}</li>
+              <li>{t('Wait for the withdrawal to land, connect Adena here, and open a duel.')}</li>
             </ol>
             <div className="modal-actions">
-              <button className="btn gold" onClick={() => setShowGetGnot(false)}>Got it</button>
+              <button className="btn gold" onClick={() => setShowGetGnot(false)}>{t('Got it')}</button>
             </div>
           </div>
         </div>
@@ -2178,11 +2178,9 @@ export default function App() {
       {backup && (
         <div className="modal-backdrop">
           <div className="modal">
-            <h3>Back up your secret</h3>
+            <h3>{t('Back up your secret')}</h3>
             <p>
-              Your {backup.kind} secret is generated in this browser and stored only here. If you
-              lose it before revealing, you lose the {backup.kind === 'duel' ? 'duel' : 'bet'} on
-              timeout — nobody can recover it for you.
+              {t('Your {kind} secret is generated in this browser and stored only here. If you lose it before revealing, you lose the {kind2} on timeout — nobody can recover it for you.', { kind: backup.kind, kind2: backup.kind === 'duel' ? 'duel' : 'bet' })}
             </p>
             <code className="secret-box">{backup.secret}</code>
             <div className="modal-actions">
@@ -2190,11 +2188,9 @@ export default function App() {
                 className="btn ghost"
                 onClick={() => {
                   navigator.clipboard?.writeText(backup.secret);
-                  toast('ok', 'Secret copied.');
+                  toast('ok', t('Secret copied.'));
                 }}
-              >
-                Copy secret
-              </button>
+              >{t('Copy secret')}</button>
               <button
                 className="btn ghost"
                 onClick={() => {
@@ -2204,9 +2200,7 @@ export default function App() {
                   a.download = `tavern-dice-secret-${backup.kind}.txt`;
                   a.click();
                 }}
-              >
-                Download
-              </button>
+              >{t('Download')}</button>
               <button
                 className="btn gold"
                 disabled={busy}
@@ -2223,10 +2217,8 @@ export default function App() {
                     setBusy(false);
                   }
                 }}
-              >
-                Saved — continue
-              </button>
-              <button className="btn ghost" onClick={() => setBackup(null)}>Cancel</button>
+              >{t('Saved — continue')}</button>
+              <button className="btn ghost" onClick={() => setBackup(null)}>{t('Cancel')}</button>
             </div>
           </div>
         </div>
