@@ -69,6 +69,29 @@ const ID = {
   'Connect Adena': 'Hubungkan Adena',
   'Install Adena': 'Pasang Adena',
   'Switch language': 'Ganti bahasa',
+  Network: 'Jaringan',
+  Mainnet: 'Mainnet',
+  Testnet: 'Testnet',
+  Faucet: 'Faucet',
+  'Free testnet GNOT from the Onyx faucet.': 'GNOT testnet gratis dari faucet Onyx.',
+  'Testnet mode — free faucet GNOT, no real value.':
+    'Mode testnet — GNOT faucet gratis, tanpa nilai asli.',
+  'Mainnet mode — real GNOT.': 'Mode mainnet — GNOT asli.',
+  'Network switch failed: {msg}': 'Ganti jaringan gagal: {msg}',
+  'Testnet mode (Onyx).': 'Mode testnet (Onyx).',
+  'Duels and the House Table here use free faucet GNOT with no real value — perfect for trying the game. Switch to Mainnet in the header to play with real GNOT.':
+    'Duel dan Meja House di sini memakai GNOT faucet gratis tanpa nilai asli — pas buat nyoba game-nya. Pindah ke Mainnet di header buat main dengan GNOT asli.',
+  'Get free test GNOT': 'Ambil GNOT test gratis',
+  'Testnet RPC is not responding right now.': 'RPC testnet sedang tidak merespons.',
+  'Testnet RPC is slow right now.': 'RPC testnet sedang lambat.',
+  'Play solo against the tavern bankroll. The house commits its secret before betting opens; your roll derives from both secrets. If the house never reveals, revealed bets win automatically at full payout. House edge ≈ 4.2%, shown in the open. You are on the Onyx testnet table, playing with free faucet GNOT.':
+    'Main solo melawan bankroll tavern. House commit secret-nya sebelum pemasangan dibuka; lemparanmu diturunkan dari kedua secret. Kalau house tidak pernah reveal, bet yang sudah reveal menang otomatis dengan payout penuh. House edge ≈ 4,2%, ditampilkan terbuka. Kamu di meja testnet Onyx, bermain dengan GNOT faucet gratis.',
+  'The House Table opens on mainnet once the keeper is ready to guard the table around the clock. It is live on the Onyx testnet right now — switch to Testnet in the header to play it with free faucet GNOT. PvP duels and the demo dice are open as usual.':
+    'Meja House dibuka di mainnet begitu keeper siap menjaga meja 24 jam. Sekarang live di testnet Onyx — pindah ke Testnet di header buat main dengan GNOT faucet gratis. Duel PvP dan dadu demo tetap buka seperti biasa.',
+  '· Onyx testnet realm · free faucet GNOT, no real value.':
+    '· Realm testnet Onyx · GNOT faucet gratis, tanpa nilai asli.',
+  'Note: the testnet RPC can be slow or stuck sometimes — if loading hangs, refresh in a bit. Duels settle on-chain.':
+    'Catatan: RPC testnet kadang lambat atau macet — kalau loading menggantung, refresh sebentar lagi. Duel settle on-chain.',
 
   // Demo dice
   'Dice rolling': 'Dadu berputar',

@@ -32,7 +32,9 @@ export function loadQuests() {
       if (Number.isFinite(n) && n > 0) state.counts[id] = Math.floor(n);
     });
     if (Array.isArray(raw.countedDuels)) {
-      state.countedDuels = raw.countedDuels.filter((id) => Number.isFinite(Number(id)));
+      state.countedDuels = raw.countedDuels.filter(
+        (id) => Number.isFinite(Number(id)) || typeof id === 'string',
+      );
     }
     return state;
   } catch {
@@ -49,7 +51,8 @@ function saveQuests(state) {
   return state;
 }
 
-// Record a settled duel of mine (once per duel id): play +1, and
+// Record a settled duel of mine (once per duel key, network-namespaced
+// by the caller since ids overlap across networks): play +1, and
 // win +1 when I won it. Returns the new state.
 export function recordSettledDuel(duelId, won) {
   const state = loadQuests();

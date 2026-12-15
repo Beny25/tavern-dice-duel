@@ -18,7 +18,9 @@ import {
   getHeight,
   gnotToUgnot,
   houseState,
-  HOUSE_ENABLED,
+  NETWORKS,
+  setNetwork as setChainNetwork,
+  switchAdenaNetwork,
   listAllDuels,
   loadSecret,
   loadPendingSecret,
@@ -1093,7 +1095,39 @@ function DailyQuestPanel({ quests }) {
   );
 }
 
+// In-flight reveals, stored per network (duel ids overlap across
+// networks). Pre-toggle mainnet entries stay readable as fallback.
+function loadPendingReveals(network) {
+  try {
+    const raw =
+      localStorage.getItem(`tdd-pending-reveals:${network}`) ||
+      (network === 'mainnet' ? localStorage.getItem('tdd-pending-reveals') : null) ||
+      '{}';
+    const saved = JSON.parse(raw);
+    const now = Date.now();
+    return Object.fromEntries(
+      Object.entries(saved).filter(([, ts]) => now - ts < 180000),
+    );
+  } catch {
+    return {};
+  }
+}
+
 export default function App() {
+  // Network choice: the landing page always defaults to mainnet; the
+  // header toggle switches every query/tx to the Onyx testnet realm
+  // (same path) so anyone without mainnet GNOT can try with faucet
+  // GNOT. ?network=testnet deep-links straight into testnet.
+  const [network, setNetwork] = useState(() => {
+    try {
+      const v = new URLSearchParams(window.location.search).get('network');
+      return v === 'testnet' ? 'testnet' : 'mainnet';
+    } catch { return 'mainnet'; }
+  });
+  const net = NETWORKS[network];
+  const houseEnabled = net.houseEnabled;
+  const networkRef = useRef(network);
+  networkRef.current = network;
   const [tab, setTab] = useState('pvp');
   const [address, setAddress] = useState('');
   const [balance, setBalance] = useState(null);
@@ -1120,19 +1154,7 @@ export default function App() {
   // pending, the card shows a confirming state instead of the reveal
   // button; cleared when the chain shows my reveal / settlement, or
   // when verification times out (button returns with an honest toast).
-  const [pendingReveals, setPendingReveals] = useState(() => {
-    // Restore in-flight reveals across a refresh (max 3 minutes old)
-    // so the button does not reappear while the tx may still land.
-    try {
-      const saved = JSON.parse(localStorage.getItem('tdd-pending-reveals') || '{}');
-      const now = Date.now();
-      return Object.fromEntries(
-        Object.entries(saved).filter(([, ts]) => now - ts < 180000),
-      );
-    } catch {
-      return {};
-    }
-  });
+  const [pendingReveals, setPendingReveals] = useState(() => loadPendingReveals(network));
   const [showGetGnot, setShowGetGnot] = useState(false);
   const [showIntro, setShowIntro] = useState(
     () => typeof window !== 'undefined' && !localStorage.getItem(INTRO_KEY),
@@ -1183,11 +1205,13 @@ export default function App() {
   // never hides the button after the fact.
   useEffect(() => {
     try {
-      localStorage.setItem('tdd-pending-reveals', JSON.stringify(pendingReveals));
+      localStorage.setItem(`tdd-pending-reveals:${network}`, JSON.stringify(pendingReveals));
     } catch { /* storage unavailable */ }
-  }, [pendingReveals]);
+  }, [pendingReveals, network]);
 
   const refresh = useCallback(async () => {
+    const forNetwork = network;
+    setChainNetwork(forNetwork);
     const slowTimer = setTimeout(() => setRpcStatus('slow'), 5000);
     try {
       const [h, open, all, hs] = await Promise.all([
@@ -1196,6 +1220,7 @@ export default function App() {
         listAllDuels(-1),
         houseState(),
       ]);
+      if (networkRef.current !== forNetwork) return; // switched mid-flight
       setHeight(h);
       setHeightAt(Date.now());
       setOpenDuels(open);
@@ -1290,7 +1315,7 @@ export default function App() {
       clearTimeout(slowTimer);
       setLoading(false);
     }
-  }, [address, toast]);
+  }, [address, toast, network]);
 
   const hasMatchedDuelRef = useRef(false);
   useEffect(() => {
@@ -1325,7 +1350,7 @@ export default function App() {
     const stake = gnotToUgnot(betStake || '0');
     if (stake >= 100) payoutFor(betType, stake).then(setBetPayout).catch(() => setBetPayout(null));
     else setBetPayout(null);
-  }, [betType, betStake]);
+  }, [betType, betStake, network]);
 
   // Restore an existing Adena session on load (site already established):
   // a refresh must not strand the player on the Connect button.
@@ -1362,6 +1387,54 @@ export default function App() {
     }
   }
 
+  // Instant network switch, no reload: point every query/tx at the
+  // other realm, clear chain state, move Adena to that chain, and
+  // refresh. If Adena rejects the switch, revert so transactions can
+  // never land on the wrong chain.
+  async function switchNetwork(next) {
+    if (next === network) return;
+    if (busy || backup) {
+      toast('error', t('Wait for the current transaction first.'));
+      return;
+    }
+    const prev = network;
+    const apply = (id) => {
+      setChainNetwork(id);
+      setNetwork(id);
+      setHeight(0);
+      setBalance(null);
+      setOpenDuels([]);
+      setMyDuels([]);
+      setHistory([]);
+      setHouse(null);
+      setMyBets([]);
+      setDuelResults({});
+      setBetResults({});
+      setVerified({});
+      setCelebration(null);
+      setPendingReveals(loadPendingReveals(id));
+      setLoading(true);
+      setRpcStatus('ok');
+    };
+    apply(next);
+    if (address && !isMobile) {
+      try {
+        setBusy(true);
+        const addr = await switchAdenaNetwork();
+        if (addr) setAddress(addr);
+      } catch (e) {
+        apply(prev);
+        toast('error', t('Network switch failed: {msg}', { msg: e.message }));
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
+    toast('ok', next === 'testnet'
+      ? t('Testnet mode — free faucet GNOT, no real value.')
+      : t('Mainnet mode — real GNOT.'));
+  }
+
   async function runTx(label, fn, opts = {}) {
     if (isMobile) {
       toast('error', t(MOBILE_MSG));
@@ -1396,7 +1469,7 @@ export default function App() {
   // so refreshes and old duels do not replay it).
   useEffect(() => {
     if (!address || celebration) return;
-    const key = `tdd-celebrated:${address}`;
+    const key = `tdd-celebrated:${network}:${address}`;
     let seen = [];
     try {
       seen = JSON.parse(localStorage.getItem(key) || '[]');
@@ -1410,12 +1483,12 @@ export default function App() {
       // Daily quests: count this settled duel once (play, plus win
       // when the winner is me). Counted ids persist, so refreshes
       // and popup replays never double-count.
-      setQuests(recordSettledDuel(fresh.id, fresh.winner === address));
+      setQuests(recordSettledDuel(`${network}:${fresh.id}`, fresh.winner === address));
       // Mark seen only when the player closes the popup (see onClose),
       // so a refresh mid-popup never swallows the result animation.
       setCelebration(fresh);
     }
-  }, [address, myDuels, duelResults, celebration]);
+  }, [address, myDuels, duelResults, celebration, network]);
 
   function withBackup(kind, proceed) {
     // Never open a second backup flow while a tx is in flight or another
@@ -1429,7 +1502,7 @@ export default function App() {
   function closeCelebration() {
     if (!celebration) return;
     try {
-      const key = `tdd-celebrated:${address}`;
+      const key = `tdd-celebrated:${network}:${address}`;
       const seen = JSON.parse(localStorage.getItem(key) || '[]');
       if (!seen.includes(celebration.id)) {
         localStorage.setItem(key, JSON.stringify([...seen, celebration.id]));
@@ -1669,7 +1742,7 @@ export default function App() {
         <nav className="tabs">
           <button className={tab === 'pvp' ? 'tab active' : 'tab'} onClick={() => setTab('pvp')}>{t('PvP Arena')}</button>
           <button className={tab === 'house' ? 'tab tab-house active' : 'tab tab-house'} onClick={() => setTab('house')}>
-            {t('House Table')}{!HOUSE_ENABLED && <span className="soon-tag">{t('Soon')}</span>}
+            {t('House Table')}{!houseEnabled && <span className="soon-tag">{t('Soon')}</span>}
           </button>
           <button className={tab === 'history' ? 'tab active' : 'tab'} onClick={() => setTab('history')}>{t('History')}</button>
           <button className={tab === 'how' ? 'tab active' : 'tab'} onClick={() => setTab('how')}>{t('How it works')}</button>
@@ -1713,17 +1786,43 @@ export default function App() {
           </button>
         </nav>
         <div className="wallet">
-          <span className="net-badge">Gno.land Mainnet · #{height || '…'}</span>
+          <span className="net-toggle" role="group" aria-label={t('Network')}>
+            <button
+              className={network === 'mainnet' ? 'net-btn active' : 'net-btn'}
+              aria-pressed={network === 'mainnet'}
+              disabled={busy}
+              onClick={() => switchNetwork('mainnet')}
+            >{t('Mainnet')}</button>
+            <button
+              className={network === 'testnet' ? 'net-btn active testnet' : 'net-btn'}
+              aria-pressed={network === 'testnet'}
+              disabled={busy}
+              onClick={() => switchNetwork('testnet')}
+            >{t('Testnet')}</button>
+          </span>
+          <span className={network === 'testnet' ? 'net-badge testnet' : 'net-badge'}>
+            {net.label} · #{height || '…'}
+          </span>
           {isMobile && <span className="ro-badge">Mobile · Read-only</span>}
-          <button
-            className="btn ghost faucet-btn"
-            onClick={() => setShowGetGnot(true)}
-            title={t("How to buy GNOT on an exchange and withdraw it to your Adena wallet.")}
-          >{t('Get GNOT')}</button>
+          {network === 'testnet' ? (
+            <a
+              className="btn ghost faucet-btn"
+              href={net.faucet}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={t('Free testnet GNOT from the Onyx faucet.')}
+            >{t('Faucet')}</a>
+          ) : (
+            <button
+              className="btn ghost faucet-btn"
+              onClick={() => setShowGetGnot(true)}
+              title={t("How to buy GNOT on an exchange and withdraw it to your Adena wallet.")}
+            >{t('Get GNOT')}</button>
+          )}
           {address ? (
             <div className="wallet-info">
               <span className="addr">{shortAddr(address)}</span>
-              <span className="bal">{balance == null ? '…' : `${ugnotToGnot(balance)} GNOT`}</span>
+              <span className="bal">{balance == null ? '…' : `${ugnotToGnot(balance)} ${network === 'testnet' ? 'test GNOT' : 'GNOT'}`}</span>
             </div>
           ) : (
             <button className="btn ghost btn-connect" onClick={onConnect} disabled={busy || isMobile}>
@@ -1744,6 +1843,14 @@ export default function App() {
         />
       </div>
 
+      {network === 'testnet' && (
+        <div className="testnet-banner" role="note">
+          <strong>{t('Testnet mode (Onyx).')}</strong>{' '}
+          {t('Duels and the House Table here use free faucet GNOT with no real value — perfect for trying the game. Switch to Mainnet in the header to play with real GNOT.')}{' '}
+          <a href={net.faucet} target="_blank" rel="noopener noreferrer">{t('Get free test GNOT')}</a>
+        </div>
+      )}
+
       {!address && <DemoDice />}
 
       {isMobile && (
@@ -1760,8 +1867,8 @@ export default function App() {
               <span className="rpc-ticker-text" key={i} aria-hidden={i === 1 || undefined}>
                 <strong>
                   {rpcStatus === 'error'
-                    ? t('Mainnet RPC is not responding right now.')
-                    : t('Mainnet RPC is slow right now.')}
+                    ? t(network === 'testnet' ? 'Testnet RPC is not responding right now.' : 'Mainnet RPC is not responding right now.')
+                    : t(network === 'testnet' ? 'Testnet RPC is slow right now.' : 'Mainnet RPC is slow right now.')}
                 </strong>{' '}
                 {t('The RPC can be slow or stuck sometimes — if loading hangs, refresh in a bit. Duels settle on-chain, so your stakes stay safe either way.')}
                 {'  ·  '}
@@ -1958,14 +2065,14 @@ export default function App() {
       {tab === 'house' && (
         <main>
           <section className="panel panel-action hero panel-house">
-            <h1>{t('House Table')} {!HOUSE_ENABLED && <span className="soon-badge">{t('Coming Soon')}</span>}</h1>
-            {HOUSE_ENABLED ? (
+            <h1>{t('House Table')} {!houseEnabled && <span className="soon-badge">{t('Coming Soon')}</span>}</h1>
+            {houseEnabled ? (
               <p>
-                {t('Play solo against the tavern bankroll. The house commits its secret before betting opens; your roll derives from both secrets. If the house never reveals, revealed bets win automatically at full payout. House edge ≈ 4.2%, shown in the open. The House Table is testnet-only for now — mainnet is coming soon, once the keeper is ready to guard the table around the clock.')}
+                {t('Play solo against the tavern bankroll. The house commits its secret before betting opens; your roll derives from both secrets. If the house never reveals, revealed bets win automatically at full payout. House edge ≈ 4.2%, shown in the open. You are on the Onyx testnet table, playing with free faucet GNOT.')}
               </p>
             ) : (
               <p>
-                {t('The House Table opens on mainnet once the keeper is ready to guard the table around the clock. It is live on testnet only for now — no rounds are being opened, so there is nothing to bet on here yet. PvP duels and the demo dice are open as usual.')}
+                {t('The House Table opens on mainnet once the keeper is ready to guard the table around the clock. It is live on the Onyx testnet right now — switch to Testnet in the header to play it with free faucet GNOT. PvP duels and the demo dice are open as usual.')}
               </p>
             )}
             <div className="stats">
@@ -1984,7 +2091,7 @@ export default function App() {
             </div>
           </section>
 
-          {HOUSE_ENABLED && (
+          {houseEnabled && (
           <section className="panel panel-action panel-house-action">
             <h2>{t('Place a bet')}</h2>
             <div className="bet-types">
@@ -2218,16 +2325,20 @@ export default function App() {
         <div>
           {t('Realm')}{' '}
           <a
-            href="https://gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3"
+            href={net.gnoweb}
             target="_blank"
             rel="noopener noreferrer"
           >
             gno.land/r/g1x65…y3vk/taverndice3
           </a>{' '}
-          {t('· PvP live on mainnet with real GNOT · House Table coming soon on mainnet.')}
+          {network === 'testnet'
+            ? t('· Onyx testnet realm · free faucet GNOT, no real value.')
+            : t('· PvP live on mainnet with real GNOT · House Table coming soon on mainnet.')}
         </div>
         <div className="footer-rpc-note">
-          {t('Note: the mainnet RPC can be slow or stuck sometimes — if loading hangs, refresh in a bit. Duels settle on-chain.')}
+          {t(network === 'testnet'
+            ? 'Note: the testnet RPC can be slow or stuck sometimes — if loading hangs, refresh in a bit. Duels settle on-chain.'
+            : 'Note: the mainnet RPC can be slow or stuck sometimes — if loading hangs, refresh in a bit. Duels settle on-chain.')}
         </div>
         <div className="footer-links">
           <a href="https://github.com/Beny25/tavern-dice-duel" target="_blank" rel="noopener noreferrer">
@@ -2238,7 +2349,11 @@ export default function App() {
             X (Twitter)
           </a>
           <span aria-hidden="true">·</span>
-          <button className="footer-link-btn" onClick={() => setShowGetGnot(true)}>{t('Get GNOT')}</button>
+          {network === 'testnet' ? (
+            <a href={net.faucet} target="_blank" rel="noopener noreferrer">{t('Faucet')}</a>
+          ) : (
+            <button className="footer-link-btn" onClick={() => setShowGetGnot(true)}>{t('Get GNOT')}</button>
+          )}
         </div>
       </footer>
 

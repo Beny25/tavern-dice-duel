@@ -90,6 +90,12 @@ and the tavern guard wallet, said plainly.
 
 ## Latest UI touches
 
+- **Mainnet / Testnet toggle** — the app lands on mainnet (real GNOT),
+  and one tap in the header switches every query and transaction to
+  the Onyx testnet realm (same path), where the House Table is live
+  and a Faucet button replaces Get GNOT: free test GNOT, no real
+  value, perfect for a first try. The active network is always
+  labelled in the header.
 - The demo dice panel hides itself once a wallet is connected, so
   the table stays clean for real play.
 - Winning a duel celebrates properly: the dice land and the result

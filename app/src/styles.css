@@ -836,3 +836,31 @@ input:focus { outline: 1px solid var(--gold-dim); }
   .demo-tappable .dice-stage { transition: none; }
   .demo-tappable:hover .dice-stage { transform: none; }
 }
+
+/* Network toggle (Mainnet default / Onyx Testnet) */
+.net-toggle {
+  display: inline-flex; border: 1px solid var(--border); border-radius: 999px;
+  padding: 3px; gap: 3px; background: rgba(212, 175, 55, .05);
+}
+.net-btn {
+  background: transparent; color: var(--muted); border: 0; cursor: pointer;
+  font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px;
+  min-height: 36px;
+}
+.net-btn:hover { color: var(--gold-2); }
+.net-btn.active {
+  color: #171204; font-weight: bold;
+  background: linear-gradient(180deg, var(--gold-2), var(--gold));
+}
+.net-btn.active.testnet {
+  background: linear-gradient(180deg, #a8d8a8, #7fb069);
+}
+.net-btn:disabled { opacity: .55; cursor: wait; }
+.net-badge.testnet { color: #a8d8a8; border-color: rgba(127, 176, 105, .55); }
+.testnet-banner {
+  margin-top: 16px; padding: 14px 16px; border-radius: 12px;
+  background: rgba(127, 176, 105, .1); border: 1px solid rgba(127, 176, 105, .5);
+  color: var(--text); font-size: 14px; line-height: 1.5;
+}
+.testnet-banner strong { color: #a8d8a8; }
+.testnet-banner a { color: #a8d8a8; font-weight: bold; }

@@ -25,7 +25,10 @@ export default defineConfig({
           req.on('data', (c) => (body += c));
           req.on('end', async () => {
             try {
-              const upstream = await fetch('https://rpc.onyx.testnets.gno.land:443', {
+              const rpcUrl = req.url.includes('network=testnet')
+                ? 'https://rpc.onyx.testnets.gno.land:443'
+                : 'https://rpc.gno.land:443';
+              const upstream = await fetch(rpcUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body,

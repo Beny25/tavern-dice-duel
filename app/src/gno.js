@@ -1,28 +1,59 @@
-// Gno mainnet integration for Tavern Dice Duel.
+// Gno integration for Tavern Dice Duel (mainnet default + Onyx testnet).
 // Reads go through vm/qeval over JSON-RPC (via /api/rpc proxy on Vercel,
 // vite proxy in dev). Writes go through the Adena extension.
 
 export const REALM_PATH =
   'gno.land/r/g1x65zaklt0cw4peqak855d2hrhql9n4lf9zy3vk/taverndice3';
-export const CHAIN_ID = 'gnoland-1';
-export const RPC_URL = 'https://rpc.gno.land:443';
-export const EXPLORER_TX = 'https://gnoscan.io/transactions/details?txhash=';
-export const explorerTxUrl = (hash) => EXPLORER_TX + encodeURIComponent(hash);
 
-// Network the app points at. Mainnet integration: change NETWORK to
-// 'mainnet' together with CHAIN_ID / RPC_URL / EXPLORER_TX above.
-export const NETWORK = 'mainnet'; // 'testnet' (Onyx) | 'mainnet'
-// House Table is live on testnet. On mainnet it stays Coming Soon until
-// the keeper is ready to guard the table 24/7 (Vanilla, 14 Des) — so
-// flipping NETWORK to 'mainnet' automatically closes the house UI while
-// PvP stays live. When the keeper is ready, set this to true explicitly.
-export const HOUSE_ENABLED = NETWORK === 'testnet';
+// Two deployments of the same realm path: PvP live on mainnet with real
+// GNOT (the default landing network), and Onyx testnet so anyone without
+// mainnet GNOT can try the game with free faucet GNOT. The House Table
+// is live on testnet only; on mainnet it stays Coming Soon until the
+// keeper is ready to guard the table 24/7 (Vanilla, 14 Des).
+export const NETWORKS = {
+  mainnet: {
+    id: 'mainnet',
+    label: 'Gno.land Mainnet',
+    short: 'Mainnet',
+    chainId: 'gnoland-1',
+    chainName: 'Gno.land',
+    rpcUrl: 'https://rpc.gno.land:443',
+    gnoweb: `https://gno.land/${REALM_PATH}`,
+    explorerTx: 'https://gnoscan.io/transactions/details?txhash=',
+    faucet: null,
+    houseEnabled: false,
+  },
+  testnet: {
+    id: 'testnet',
+    label: 'Onyx Testnet',
+    short: 'Testnet',
+    chainId: 'onyx-1',
+    chainName: 'Onyx Testnet',
+    rpcUrl: 'https://rpc.onyx.testnets.gno.land:443',
+    gnoweb: `https://onyx.testnets.gno.land/${REALM_PATH}`,
+    explorerTx: null,
+    faucet: 'https://faucet.gno.land',
+    houseEnabled: true,
+  },
+};
 
-const RPC_ENDPOINTS = [RPC_URL, '/api/rpc'];
+let activeNetworkId = 'mainnet';
+export function getNetwork() {
+  return NETWORKS[activeNetworkId];
+}
+export function setNetwork(id) {
+  activeNetworkId = NETWORKS[id] ? id : 'mainnet';
+  return NETWORKS[activeNetworkId];
+}
+export const explorerTxUrl = (hash) => {
+  const base = getNetwork().explorerTx;
+  return base ? base + encodeURIComponent(hash) : getNetwork().gnoweb;
+};
 
 async function rpc(method, params) {
   let lastErr;
-  for (const endpoint of RPC_ENDPOINTS) {
+  const net = getNetwork();
+  for (const endpoint of [net.rpcUrl, `/api/rpc?network=${net.id}`]) {
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -451,36 +482,58 @@ export function newSecret() {
 
 // ---- Secret storage (localStorage, keyed by kind+id+address) ----
 
-const secretKey = (kind, id, addr) => `tdd-secret:${kind}:${id}:${addr}`;
+// Keys are namespaced by network: duel/bet ids overlap between mainnet
+// and testnet, and a testnet secret must never shadow a mainnet one.
+// Pre-toggle mainnet keys (no network segment) stay readable as fallback.
+const secretKey = (kind, id, addr) => `tdd-secret:${activeNetworkId}:${kind}:${id}:${addr}`;
+const legacySecretKey = (kind, id, addr) => `tdd-secret:${kind}:${id}:${addr}`;
 export function saveSecret(kind, id, addr, secret) {
   localStorage.setItem(secretKey(kind, id, addr), secret);
 }
 export function loadSecret(kind, id, addr) {
-  return localStorage.getItem(secretKey(kind, id, addr));
+  return (
+    localStorage.getItem(secretKey(kind, id, addr)) ||
+    (activeNetworkId === 'mainnet'
+      ? localStorage.getItem(legacySecretKey(kind, id, addr))
+      : null)
+  );
 }
 
 // Pending secrets: saved the moment the backup modal is confirmed, BEFORE
 // the transaction broadcasts, so a refresh or crash mid-transaction can
 // never strand a stake without its secret. Moved to the duel/bet key once
 // the on-chain id is known.
-const pendingKey = (kind, addr) => `tdd-secret-pending:${kind}:${addr}`;
+const pendingKey = (kind, addr) => `tdd-secret-pending:${activeNetworkId}:${kind}:${addr}`;
+const legacyPendingKey = (kind, addr) => `tdd-secret-pending:${kind}:${addr}`;
 export function savePendingSecret(kind, addr, secret) {
   localStorage.setItem(pendingKey(kind, addr), secret);
 }
 export function loadPendingSecret(kind, addr) {
-  return localStorage.getItem(pendingKey(kind, addr));
+  return (
+    localStorage.getItem(pendingKey(kind, addr)) ||
+    (activeNetworkId === 'mainnet'
+      ? localStorage.getItem(legacyPendingKey(kind, addr))
+      : null)
+  );
 }
 export function clearPendingSecret(kind, addr) {
   localStorage.removeItem(pendingKey(kind, addr));
+  if (activeNetworkId === 'mainnet') localStorage.removeItem(legacyPendingKey(kind, addr));
 }
 export function saveMyBet(addr, betId) {
-  const key = `tdd-bets:${addr}`;
+  const key = `tdd-bets:${activeNetworkId}:${addr}`;
   const list = JSON.parse(localStorage.getItem(key) || '[]');
   if (!list.includes(betId)) list.push(betId);
   localStorage.setItem(key, JSON.stringify(list));
 }
 export function myBetIds(addr) {
-  return JSON.parse(localStorage.getItem(`tdd-bets:${addr}`) || '[]');
+  const list = JSON.parse(localStorage.getItem(`tdd-bets:${activeNetworkId}:${addr}`) || '[]');
+  if (activeNetworkId === 'mainnet') {
+    // Merge pre-toggle mainnet bet ids so nothing placed here disappears.
+    const legacy = JSON.parse(localStorage.getItem(`tdd-bets:${addr}`) || '[]');
+    legacy.forEach((id) => { if (!list.includes(id)) list.push(id); });
+  }
+  return list;
 }
 
 // ---- Adena ----
@@ -489,21 +542,33 @@ export function adenaAvailable() {
   return typeof window !== 'undefined' && !!window.adena;
 }
 
-export async function connectAdena() {
+// Point Adena at the active network (add it first if Adena does not
+// know it yet). Throws when the switch is rejected so the UI can revert
+// instead of sending transactions to the wrong chain.
+export async function switchAdenaNetwork() {
   if (!adenaAvailable()) throw new Error('Adena extension not found. Install Adena and refresh.');
   const adena = window.adena;
-  // Make sure the Onyx network exists and is selected.
+  const net = getNetwork();
   try {
     await adena.AddNetwork({
-      chainId: CHAIN_ID,
-      chainName: 'Onyx Testnet',
-      rpcUrl: RPC_URL,
+      chainId: net.chainId,
+      chainName: net.chainName,
+      rpcUrl: net.rpcUrl,
     });
   } catch (_) {
     /* already added */
   }
+  await adena.SwitchNetwork(net.chainId);
+  const account = await adena.GetAccount();
+  return account?.data?.address || account?.address || '';
+}
+
+export async function connectAdena() {
+  if (!adenaAvailable()) throw new Error('Adena extension not found. Install Adena and refresh.');
+  const adena = window.adena;
+  // Make sure the active network exists and is selected in Adena.
   try {
-    await adena.SwitchNetwork(CHAIN_ID);
+    await switchAdenaNetwork();
   } catch (_) {
     /* older Adena: network switch may be manual */
   }
