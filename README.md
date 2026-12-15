@@ -63,6 +63,29 @@ the **Gnome Tavern Hackathon** (deadline 18 Dec 2026).
 
 Good games need luck. Fair games need rules. Here are ours.
 
+## Mainnet proof: settled PvP duels
+
+PvP is not just deployed on mainnet — it has settled real duels with
+real GNOT, end to end (open → accept → both reveal → payout), on
+15 Dec 2026. Every result below is readable in one `DuelResult(id)`
+query against the realm above; stake was 100,000 ugnot (0.1 GNOT)
+per side in each duel, so the winner payout is 198,000 ugnot
+(200,000 pot minus the 1% tavern fee).
+
+| Duel | Challenger dice | Opponent dice | Winner | Payout | Tx proof |
+| --- | --- | --- | --- | --- | --- |
+| #1 | 4+2 = 6 | 1+3 = 4 | challenger `g1ttq0ldjr6lulrvy5gg96xpfkchjcetztnlnhqh` | 198,000 ugnot | open `j2hVbL9jxjyum3aupoqY4o003StS1e6dqIS/4jCrM2g=`, reveal `wYt5w+oPJpY9NLOIGrvShtzR/HS45ecOiAPKpNggXl8=` |
+| #2 | 5+4 = 9 | 1+6 = 7 | challenger `g1954qsvvtdpqlz6zkmg7xzg6s2gn6dqst233sua` | 198,000 ugnot | opponent reveal `PNo/vRh2ynTHOSLJgtnmAr2FBimlPUW6IwC84jOIeow=` |
+| #3 | 6+4 = 10 | 4+2 = 6 | challenger `g1954qsvvtdpqlz6zkmg7xzg6s2gn6dqst233sua` | 198,000 ugnot | accept `HtLPuFZkBkuT9csCXPr7zBta4RXMGFMBWMY/NgWzfr0=`, opponent reveal `+K4jGL7ICH1Y81AkBLoY9CCy2KZOmv90IEcTJT/H7d8=` |
+
+## Latest UI touches
+
+- The demo dice panel hides itself once a wallet is connected, so
+  the table stays clean for real play.
+- Winning a duel celebrates properly: the dice land and the result
+  shows first, then confetti and clapping hands join in. The result
+  panel never auto-closes — you dismiss it yourself.
+
 ## Modes
 
 ### 1. PvP Dice Duel (headline)
