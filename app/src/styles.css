@@ -763,14 +763,8 @@ input:focus { outline: 1px solid var(--gold-dim); }
   .quest-bar > span { transition: none; }
 }
 
-/* ---- Dice polish: spotlight table, spark landing, idle float ---- */
+/* ---- Dice polish: spotlight table, small spark landing ---- */
 .hero-banner { position: relative; }
-.hero-banner::after {
-  content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(115deg, transparent 42%, rgba(240,217,140,.16) 50%, transparent 58%);
-  background-size: 250% 100%; animation: banner-shine 7s ease-in-out infinite;
-}
-@keyframes banner-shine { 0%, 55% { background-position: 120% 0; } 85%, 100% { background-position: -30% 0; } }
 .dice-stage {
   background:
     radial-gradient(ellipse 82% 62% at 50% 68%, rgba(240,217,140,.20), transparent 68%),
@@ -791,18 +785,18 @@ input:focus { outline: 1px solid var(--gold-dim); }
   background: radial-gradient(circle at 35% 30%, #7a5a24, #3c2a10 72%);
   box-shadow: inset 0 1px 2px rgba(0,0,0,.55), 0 1px 0 rgba(255,255,255,.45);
 }
-.die-wrap.landed .dice { animation: die-land-glow .8s ease-out; }
+.die-wrap.landed .dice { animation: die-land-glow .45s ease-out; }
 @keyframes die-land-glow {
   0% { filter: drop-shadow(0 0 0 rgba(240,217,140,0)); }
-  30% { filter: drop-shadow(0 0 16px rgba(240,217,140,.95)); }
-  100% { filter: drop-shadow(0 0 4px rgba(240,217,140,.25)); }
+  30% { filter: drop-shadow(0 0 8px rgba(240,217,140,.7)); }
+  100% { filter: drop-shadow(0 0 2px rgba(240,217,140,.2)); }
 }
 .land-spark {
-  position: absolute; width: 6px; height: 6px; border-radius: 50%;
+  position: absolute; width: 4px; height: 4px; border-radius: 50%;
   background: radial-gradient(circle, #fff3c4, var(--gold) 70%);
-  box-shadow: 0 0 8px rgba(240,217,140,.9); pointer-events: none;
+  box-shadow: 0 0 5px rgba(240,217,140,.8); pointer-events: none;
   transform: translate(-50%, -50%);
-  animation: land-spark-out .7s cubic-bezier(.17,.67,.35,1) forwards;
+  animation: land-spark-out .5s cubic-bezier(.17,.67,.35,1) forwards;
 }
 .land-spark.violet {
   background: radial-gradient(circle, #f3eaff, #9b7ede 72%);
@@ -813,30 +807,24 @@ input:focus { outline: 1px solid var(--gold-dim); }
   to { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.25); opacity: 0; }
 }
 .demo-tappable { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.demo-tappable .dice-stage { transition: box-shadow .25s ease, transform .25s ease; }
+.demo-tappable .dice-stage { transition: box-shadow .25s ease; }
 .demo-tappable:hover .dice-stage {
-  transform: translateY(-2px);
-  box-shadow: inset 0 0 34px rgba(0,0,0,.55), 0 8px 22px rgba(0,0,0,.4), 0 0 20px rgba(212,175,55,.35);
+  box-shadow: inset 0 0 34px rgba(0,0,0,.55), 0 0 14px rgba(212,175,55,.28);
 }
-.demo-tappable:active .dice-stage { transform: translateY(0) scale(.99); }
-.demo-idle-dice { display: inline-flex; animation: idle-dice-float 2.6s ease-in-out infinite; }
-@keyframes idle-dice-float {
-  0%, 100% { transform: translateY(0) rotate(-1deg); }
-  50% { transform: translateY(-7px) rotate(1.5deg); }
-}
-.dice-sum.pop, .demo-result.pop { display: inline-block; animation: sum-pop .55s cubic-bezier(.2,1.6,.4,1); }
+/* Idle demo dice sit still — the roll itself is the only motion. */
+.demo-idle-dice { display: inline-flex; }
+.dice-sum.pop, .demo-result.pop { display: inline-block; animation: sum-pop .35s ease-out; }
 .demo-result.pop { display: block; }
 @keyframes sum-pop {
-  0% { transform: scale(.4); opacity: 0; }
-  60% { transform: scale(1.28); opacity: 1; }
+  0% { transform: scale(.9); opacity: 0; }
+  60% { transform: scale(1.06); opacity: 1; }
   100% { transform: scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hero-banner::after, .demo-idle-dice, .die-wrap.landed .dice,
+  .die-wrap.landed .dice,
   .dice-sum.pop, .demo-result.pop { animation: none; }
   .land-spark { display: none; }
   .demo-tappable .dice-stage { transition: none; }
-  .demo-tappable:hover .dice-stage { transform: none; }
 }
 
 /* Network toggle (Mainnet default / Onyx Testnet) */

@@ -202,12 +202,14 @@ const FACE_ROT = {
   5: [-90, 0],
   6: [0, 180],
 };
-const REST_TILT = [-4, 5];
+const REST_TILT = [-2, 3];
 const STAGE_DIE = 56;
 
+// Small pose only: a bigger X/Y tilt foreshortens the cube and the die
+// looks flattened ("gepeng") once it lands, so keep it near-upright.
 function restingTransform(value, tilt) {
   const [fx, fy] = FACE_ROT[value] || [0, 0];
-  return `rotateX(${fx - 14}deg) rotateY(${fy + 18}deg) rotateZ(${tilt}deg)`;
+  return `rotateX(${fx - 8}deg) rotateY(${fy + 10}deg) rotateZ(${tilt}deg)`;
 }
 
 function CubeFaces() {
@@ -221,11 +223,14 @@ function CubeFaces() {
 }
 
 // Physics-feel dice stage: dice are thrown in, bounce with decaying
-// energy (squash on touch, spin slowing with the bounces, wooden clacks
-// synced to each bounce), then either re-throw while waiting (mode
-// "loop") or settle exactly on the contract faces (mode "settle").
+// energy (spin slowing with the bounces, wooden clacks synced to each
+// bounce), then either re-throw while waiting (mode "loop") or settle
+// exactly on the contract faces (mode "settle"). No squash scaling —
+// it made the dice look flattened at the end of the roll.
+// `calm` (demo only) is one short, clean roll: fewer turns/bounces and
+// a small spark, nothing else competing for attention.
 // Cosmetic only — values always come from the realm, never from here.
-function DiceStage({ mode, values, duration = 1150, onSettled }) {
+function DiceStage({ mode, values, duration = 1150, onSettled, calm = false }) {
   const stageRef = useRef(null);
   const wrapRefs = useRef([]);
   const cubeRefs = useRef([]);
@@ -259,8 +264,8 @@ function DiceStage({ mode, values, duration = 1150, onSettled }) {
         endX: clampX(W / 2 + (i === 0 ? -S - 12 : 12) + (Math.random() * 16 - 8)),
         endY: H - S - 14 + (Math.random() * 8 - 4),
         startX: i === 0 ? -S - 12 : W + 12,
-        delay: i * 170,
-        dur: duration + Math.random() * 200,
+        delay: i * (calm ? 90 : 170),
+        dur: duration + (calm ? Math.random() * 80 : Math.random() * 200),
         lastBounce: -1,
         done: false,
       };
@@ -268,15 +273,18 @@ function DiceStage({ mode, values, duration = 1150, onSettled }) {
 
     function spawnRing(cx, cy) {
       const id = `${Date.now()}-${Math.random()}`;
-      setRings((r) => [...r.slice(-3), { id, cx, cy }]);
-      ringTimers.push(setTimeout(() => setRings((r) => r.filter((x) => x.id !== id)), 650));
-      // Golden spark burst where the die lands.
-      const burst = Array.from({ length: 10 }, (_, k) => ({
+      if (!calm) {
+        setRings((r) => [...r.slice(-3), { id, cx, cy }]);
+        ringTimers.push(setTimeout(() => setRings((r) => r.filter((x) => x.id !== id)), 650));
+      }
+      // Small spark where the die lands (demo: just a few, no ring).
+      const count = calm ? 4 : 10;
+      const burst = Array.from({ length: count }, (_, k) => ({
         id: `${id}-${k}`,
         cx,
         cy,
-        dx: Math.cos((k / 10) * Math.PI * 2) * (26 + Math.random() * 22),
-        dy: -Math.abs(Math.sin((k / 10) * Math.PI * 2)) * (18 + Math.random() * 20) - 6,
+        dx: Math.cos((k / count) * Math.PI * 2) * ((calm ? 14 : 26) + Math.random() * (calm ? 8 : 22)),
+        dy: -Math.abs(Math.sin((k / count) * Math.PI * 2)) * ((calm ? 10 : 18) + Math.random() * (calm ? 8 : 20)) - 4,
         violet: cx > W / 2,
       }));
       setSparks((s) => [...s.slice(-10), ...burst]);
@@ -288,8 +296,8 @@ function DiceStage({ mode, values, duration = 1150, onSettled }) {
     function runCycle(cycleStart) {
       // Fresh throw parameters each cycle (loop mode re-throws).
       dice.forEach((d) => {
-        d.turnsX = 2 + Math.floor(Math.random() * 2);
-        d.turnsY = 3 + Math.floor(Math.random() * 2);
+        d.turnsX = calm ? 1 : 2 + Math.floor(Math.random() * 2);
+        d.turnsY = calm ? 2 : 3 + Math.floor(Math.random() * 2);
         d.dirX = Math.random() < 0.5 ? 1 : -1;
         d.dirY = Math.random() < 0.5 ? 1 : -1;
         d.spinX = d.dirX * 360 * d.turnsX + d.fx;
@@ -321,7 +329,8 @@ function DiceStage({ mode, values, duration = 1150, onSettled }) {
           if (t >= 1) {
             if (!d.done) {
               d.done = true;
-              wrap.style.transform = `translate(${d.endX}px, ${d.endY}px)`;
+              // Explicit unit scale: the die lands square, never flattened.
+              wrap.style.transform = `translate(${d.endX}px, ${d.endY}px) scale(1, 1)`;
               cube.style.transform = restingTransform(d.value || 1, d.tilt);
               if (shadow) {
                 shadow.style.transform = 'translateX(-50%) scale(1)';
@@ -339,18 +348,18 @@ function DiceStage({ mode, values, duration = 1150, onSettled }) {
           allDone = false;
           const ease = 1 - Math.pow(1 - t, 3);
           const x = d.startX + (d.endX - d.startX) * ease;
-          const bounces = 4;
+          const bounces = calm ? 2 : 4;
           const seg = t * bounces;
           const segT = seg - Math.floor(seg);
           const energy = Math.pow(1 - t, 1.35);
-          const arcH = (d.i === 0 ? 58 : 68) * energy + 3;
+          const arcH = (calm ? 34 : d.i === 0 ? 58 : 68) * energy + 3;
           const h = Math.sin(segT * Math.PI) * arcH;
           const y = d.endY - 24 + 24 * ease - h;
-          const squash = segT > 0.92 || segT < 0.08 ? 1 - 0.12 * energy : 1;
-          wrap.style.transform = `translate(${x}px, ${y}px) scale(1, ${squash})`;
+          // Translate only — no squash scale, aspect ratio stays square.
+          wrap.style.transform = `translate(${x}px, ${y}px)`;
           cube.style.transform =
-            `rotateX(${d.spinX * ease - 14 * ease}deg) ` +
-            `rotateY(${d.spinY * ease + 18 * ease}deg) rotateZ(${d.tilt * ease}deg)`;
+            `rotateX(${d.spinX * ease - 8 * ease}deg) ` +
+            `rotateY(${d.spinY * ease + 10 * ease}deg) rotateZ(${d.tilt * ease}deg)`;
           if (shadow) {
             const shScale = 1 - Math.min(h / 130, 0.5);
             shadow.style.transform = `translateX(-50%) scale(${shScale})`;
@@ -389,7 +398,7 @@ function DiceStage({ mode, values, duration = 1150, onSettled }) {
       ringTimers.forEach(clearTimeout);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, valuesKey, duration]);
+  }, [mode, valuesKey, duration, calm]);
 
   return (
     <div className="dice-stage" ref={stageRef} aria-hidden="true">
@@ -544,7 +553,8 @@ function DemoDice() {
             key={roll.id}
             mode="settle"
             values={roll.values}
-            duration={1250}
+            duration={950}
+            calm
             onSettled={() => setRolling(false)}
           />
         ) : roll ? (
