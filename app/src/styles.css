@@ -314,9 +314,60 @@ body {
 .celebration-prize { margin: 12px 0 0; font-size: 30px; font-weight: bold; color: var(--gold-2); }
 .celebration-detail { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
 .celebration-back { margin-top: 20px; letter-spacing: .08em; }
+/* Win confetti (gebyar) + clapping hands — win only, DOM/CSS only. */
+.win-fx { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.celebration-card > *:not(.win-fx):not(.celebration-glow):not(.celebration-dust) {
+  position: relative; z-index: 3;
+}
+.confetti-piece {
+  position: absolute; top: -16px; opacity: 0;
+  animation-name: confetti-fall;
+  animation-timing-function: cubic-bezier(.2, .6, .4, 1);
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+@keyframes confetti-fall {
+  0% { transform: translate3d(0, -16px, 0) rotate(0deg); opacity: 0; }
+  8% { opacity: 1; }
+  85% { opacity: 1; }
+  100% {
+    transform: translate3d(var(--drift, 0px), 560px, 0) rotate(var(--spin, 540deg));
+    opacity: 0;
+  }
+}
+.celebration-clap {
+  display: flex; align-items: center; justify-content: center;
+  gap: 2px; height: 52px; margin: 2px 0 0; color: var(--gold);
+}
+.clap-hand.left {
+  transform-origin: 85% 90%;
+  animation: clap-left .42s ease-in-out infinite alternate;
+}
+.clap-hand.right {
+  transform-origin: 15% 90%;
+  animation: clap-right .42s ease-in-out infinite alternate;
+}
+@keyframes clap-left {
+  from { transform: rotate(-16deg) translateX(-4px); }
+  to { transform: rotate(7deg) translateX(3px); }
+}
+@keyframes clap-right {
+  from { transform: scaleX(-1) rotate(-16deg) translateX(-4px); }
+  to { transform: scaleX(-1) rotate(7deg) translateX(3px); }
+}
+.clap-spark {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: radial-gradient(circle, #fff3c4 0%, rgba(212,175,55,.85) 45%, transparent 72%);
+  animation: clap-spark .42s ease-in-out infinite alternate;
+}
+@keyframes clap-spark {
+  from { transform: scale(.45); opacity: .25; }
+  to { transform: scale(1.9); opacity: 1; }
+}
 @media (prefers-reduced-motion: reduce) {
   .celebration-backdrop, .celebration-glow, .celebration-dust span,
   .celebration-trophy, .celebration-card h2 { animation: none; }
+  .win-fx, .celebration-clap { display: none; }
 }
 .net-badge {
   font-size: 12px; color: var(--gold-2); border: 1px solid var(--gold-dim);

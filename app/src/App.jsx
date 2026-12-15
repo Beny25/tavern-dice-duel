@@ -642,6 +642,77 @@ function usePrefersReducedMotion() {
   return reduced;
 }
 
+// ---- Win confetti + clapping hands ----
+// Pure CSS/DOM, no library. Pieces are precomputed once (deterministic
+// spread) so re-renders never restart the fall. Rendered only on a win
+// and never under prefers-reduced-motion (checked by the caller).
+const CONFETTI_COLORS = ['#d4af37', '#f3d27a', '#8b7cf0', '#f5ead2', '#c8553d', '#7fb069'];
+const CONFETTI = Array.from({ length: 64 }, (_, i) => ({
+  left: (i * 37 + 11) % 100,
+  delay: ((i * 29) % 40) / 20,
+  duration: 2.6 + ((i * 17) % 16) / 10,
+  drift: ((i * 23) % 81) - 40,
+  spin: 360 + ((i * 53) % 540),
+  size: 6 + ((i * 7) % 6),
+  round: i % 3 === 0,
+  color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+}));
+
+function ClapHand({ side }) {
+  return (
+    <svg
+      className={`clap-hand ${side}`}
+      viewBox="0 0 64 64"
+      width="46"
+      height="46"
+      fill="rgba(212,175,55,.18)"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M22 58V30a4 4 0 0 1 8 0V16a4 4 0 0 1 8 0v12V13a4 4 0 0 1 8 0v17V18a4 4 0 0 1 8 0v20c0 12-8 20-18 20S22 58 22 58z" />
+      <path d="M22 40c-5-2-8-6-8-11 0-3 4-4 6-2l4 5" fill="none" />
+    </svg>
+  );
+}
+
+function WinCelebrationFx() {
+  return (
+    <div className="win-fx" aria-hidden="true">
+      {CONFETTI.map((p, i) => (
+        <span
+          key={i}
+          className="confetti-piece"
+          style={{
+            left: `${p.left}%`,
+            width: p.size,
+            height: p.round ? p.size : p.size * 0.45,
+            borderRadius: p.round ? '50%' : 2,
+            background: p.color,
+            animationDelay: `${p.delay}s`,
+            animationDuration: `${p.duration}s`,
+            '--drift': `${p.drift}px`,
+            '--spin': `${p.spin}deg`,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function ClappingHands() {
+  return (
+    <div className="celebration-clap" aria-hidden="true">
+      <ClapHand side="left" />
+      <span className="clap-spark" />
+      <ClapHand side="right" />
+    </div>
+  );
+}
+
 // ---- Result celebration overlay ----
 // Shown once per settled duel the player took part in. The dice spin as
 // motion, then land on the exact faces DuelResult returned — the outcome
@@ -684,6 +755,7 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
     <div className={`celebration-backdrop ${landed ? `landed ${outcome.kind}` : ''}`} role="dialog" aria-label="Duel result">
       <div className={`celebration-card ${outcome.kind}`}>
         {landed && outcome.kind === 'win' && <div className="celebration-glow" aria-hidden="true" />}
+        {landed && outcome.kind === 'win' && !reduced && <WinCelebrationFx />}
         {landed && outcome.kind === 'lose' && (
           <div className="celebration-dust" aria-hidden="true">
             {Array.from({ length: 14 }, (_, i) => (
@@ -712,6 +784,7 @@ function ResultCelebration({ duel, result, verified, address, onClose }) {
             {outcome.kind === 'win' && (
               <>
                 <div className="celebration-trophy" aria-hidden="true"><TrophyIcon /></div>
+                {!reduced && <ClappingHands />}
                 <h2>CONGRATULATIONS — YOU WON!</h2>
                 <p className="celebration-sub">The tavern is yours tonight.</p>
                 <p className="celebration-prize">+{ugnotToGnot(prize)} GNOT</p>
