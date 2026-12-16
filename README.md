@@ -99,10 +99,32 @@ per side in each duel, so the winner payout is 198,000 ugnot
 | #6 | 4+1 = 5 | 5+5 = 10 | opponent `g1ttq0ldjr6lulrvy5gg96xpfkchjcetztnlnhqh` | 198,000 ugnot | accept `ZBi+ExoZHynag8FA9WdGna1ka4PVYQLLMGizzwL7VPs=`, reveal `0cpcoErqgavYEXbfN6SOl7/jG0c5qmtgDSJjK/Jz71Y=` |
 | #7 | 2+3 = 5 | 1+2 = 3 | challenger `g1954qsvvtdpqlz6zkmg7xzg6s2gn6dqst233sua` | 198,000 ugnot | accept `4slXPaeJWnHDgi1zjLHENOjrzJg67h1Mc1wePqwe8EU=`, reveal `1fDdrmF0UCghkbnt2Xh9Ot0jqxCAeQJCvAiamXYo5yA=` |
 
-That is **7 mainnet PvP duels settled** so far, fee jar 14,000 ugnot
-(7 × 2,000, the transparent 1% of each pot) — the realm page always
-shows the live count. These are own-wallet tests between the builder
-and the tavern guard wallet, said plainly.
+Duels #8–#11 settled the same way on 15–16 Dec (readable via
+`DuelResult(8)` … `DuelResult(11)`): #8 opponent 11 vs 4, #9
+challenger 8 vs 3, #10 opponent 12 vs 7, #11 challenger 9 vs 8.
+
+That is **11 mainnet PvP duels settled** so far (checked on-chain
+16 Dec 2026), fee jar 22,000 ugnot (11 × 2,000, the transparent 1%
+of each pot), plus **18 matched Onyx testnet PvP duels settled**
+with the House bankroll at 9.58 GNOT on testnet — the realm pages
+always show the live counts. These are own-wallet tests between the
+builder and the tavern guard wallet, said plainly.
+
+### Known limitations, said plainly
+
+- **PvP roll is not bound to the duel ID.** The dice stream mixes
+  both secrets and the side (`c`/`o`), not the duel number. That is
+  safe as long as every duel uses a fresh secret — which the app and
+  the guard always generate — but reusing one secret across duels
+  would repeat rolls. Never reuse a secret.
+- **The 1% fee jar is locked forever.** There is deliberately no
+  withdrawal function for it, not even for the owner: the tavern's
+  cut is public, visible, and untouchable. The trade-off is honest:
+  fees accumulate on-chain and nobody can ever spend them.
+- **Same realm path on both networks.** Mainnet and Onyx testnet run
+  the identical realm path, so the frontend now verifies Adena's
+  active chainId against the selected network before every
+  transaction and blocks the call on a mismatch.
 
 ## Latest UI touches
 

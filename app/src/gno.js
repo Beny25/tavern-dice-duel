@@ -590,7 +590,53 @@ export async function connectAdena() {
   return addr;
 }
 
-export async function callRealm({ from, func, args = [], send = '', gasWanted = 5000000, gasFee = 500000 }) {
+// Chain guard: mainnet and testnet share the SAME realm path, so a tx
+// signed on the wrong Adena network would land on the wrong chain with
+// real GNOT at stake. Before ANY contract call, verify Adena's active
+// chainId matches the selected network; try to switch once, and block
+// the transaction with a clear message if it still does not match.
+async function assertAdenaChain() {
+  const net = getNetwork();
+  const adena = window.adena;
+  if (!adena) throw new Error('Adena extension not found. Install Adena and refresh.');
+  const readChainId = async () => {
+    try {
+      const account = await adena.GetAccount();
+      const d = account?.data || account || {};
+      return d.chainId || d.chain_id || d.network?.chainId || '';
+    } catch {
+      return '';
+    }
+  };
+  let chainId = await readChainId();
+  let switchOk = chainId === net.chainId;
+  if (!switchOk) {
+    try {
+      await switchAdenaNetwork();
+      switchOk = true;
+    } catch {
+      /* fall through to the re-check + block below */
+    }
+    chainId = await readChainId();
+  }
+  // Older Adena may not report chainId; a successful SwitchNetwork above
+  // is then the best verification available. A reported mismatch always
+  // blocks, and so does an unverifiable chain when the switch failed.
+  if ((chainId && chainId !== net.chainId) || (!chainId && !switchOk)) {
+    throw new Error(
+      `Wrong network in Adena: wallet is on ${chainId}, app is set to ${net.label} (${net.chainId}). ` +
+        `Transaction blocked — switch Adena to ${net.chainId} first. / ` +
+        `Jaringan Adena salah: wallet di ${chainId}, app di ${net.label} (${net.chainId}). ` +
+        `Transaksi diblokir — pindah Adena ke ${net.chainId} dulu.`,
+    );
+  }
+}
+
+export async function callRealm({ from, func, args = [], send = '', gasWanted = 5000000, gasFee = 100000 }) {
+  // gasFee 100,000 ugnot (0.1 GNOT): proven sufficient for accept/reveal
+  // on both mainnet and testnet by the duel guard; the old 500,000
+  // default overpaid 5x on every transaction.
+  await assertAdenaChain();
   const adena = window.adena;
   const res = await adena.DoContract({
     messages: [
