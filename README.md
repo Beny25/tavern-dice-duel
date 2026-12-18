@@ -99,12 +99,13 @@ per side in each duel, so the winner payout is 198,000 ugnot
 | #6 | 4+1 = 5 | 5+5 = 10 | opponent `g1ttq0ldjr6lulrvy5gg96xpfkchjcetztnlnhqh` | 198,000 ugnot | accept `ZBi+ExoZHynag8FA9WdGna1ka4PVYQLLMGizzwL7VPs=`, reveal `0cpcoErqgavYEXbfN6SOl7/jG0c5qmtgDSJjK/Jz71Y=` |
 | #7 | 2+3 = 5 | 1+2 = 3 | challenger `g1954qsvvtdpqlz6zkmg7xzg6s2gn6dqst233sua` | 198,000 ugnot | accept `4slXPaeJWnHDgi1zjLHENOjrzJg67h1Mc1wePqwe8EU=`, reveal `1fDdrmF0UCghkbnt2Xh9Ot0jqxCAeQJCvAiamXYo5yA=` |
 
-Duels #8–#11 settled the same way on 15–16 Dec (readable via
-`DuelResult(8)` … `DuelResult(11)`): #8 opponent 11 vs 4, #9
-challenger 8 vs 3, #10 opponent 12 vs 7, #11 challenger 9 vs 8.
+Duels #8–#12 settled the same way on 15–18 Dec (readable via
+`DuelResult(8)` … `DuelResult(12)`): #8 opponent 11 vs 4, #9
+challenger 8 vs 3, #10 opponent 12 vs 7, #11 challenger 9 vs 8,
+#12 opponent 6 vs 5.
 
-That is **11 mainnet PvP duels settled** so far (checked on-chain
-16 Dec 2026), fee jar 22,000 ugnot (11 × 2,000, the transparent 1%
+That is **12 mainnet PvP duels settled** so far (checked on-chain
+18 Dec 2026), fee jar 24,000 ugnot (12 × 2,000, the transparent 1%
 of each pot), plus **18 matched Onyx testnet PvP duels settled**
 with the House bankroll at 9.58 GNOT on testnet — the realm pages
 always show the live counts. These are own-wallet tests between the
@@ -112,6 +113,11 @@ builder and the tavern guard wallet, said plainly.
 
 ### Known limitations, said plainly
 
+- **Gas fees are set near the chain floor.** The frontend pays
+  10,000 ugnot (0.01 GNOT) per transaction — 2× the chain minimum
+  (1 ugnot per 1,000 gas at gasWanted 5,000,000). Storage deposit
+  (~100 ugnot per byte of new realm state) is charged on top by
+  the chain and is not part of the gas fee.
 - **PvP roll is not bound to the duel ID.** The dice stream mixes
   both secrets and the side (`c`/`o`), not the duel number. That is
   safe as long as every duel uses a fresh secret — which the app and
@@ -332,7 +338,7 @@ SECRET_C="challenger example secret - change me"
 gnokey query vm/qeval -data "$REALM.CommitOf(\"$SECRET_C\")" -remote $REMOTE
 COMMIT_C="paste-the-hex-string-CommitOf-returned-for-SECRET_C"
 gnokey maketx call -pkgpath $REALM -func OpenDuel -args 1000000 -args $COMMIT_C \
-  -send 1000000ugnot -gas-fee 1000000ugnot -gas-wanted 5000000 \
+  -send 1000000ugnot -gas-fee 10000ugnot -gas-wanted 5000000 \
   -broadcast -chainid $CHAINID -remote $REMOTE yourkey-c
 
 # Opponent: pick YOUR OWN secret (never reuse the challenger's),
@@ -343,16 +349,16 @@ SECRET_O="opponent example secret - change me too"
 gnokey query vm/qeval -data "$REALM.CommitOf(\"$SECRET_O\")" -remote $REMOTE
 COMMIT_O="paste-the-hex-string-CommitOf-returned-for-SECRET_O"
 gnokey maketx call -pkgpath $REALM -func AcceptDuel -args $DUEL_ID -args $COMMIT_O \
-  -send 1000000ugnot -gas-fee 1000000ugnot -gas-wanted 5000000 \
+  -send 1000000ugnot -gas-fee 10000ugnot -gas-wanted 5000000 \
   -broadcast -chainid $CHAINID -remote $REMOTE yourkey-o
 
 # Both reveal — each from their own wallet, with their OWN secret
 # (second reveal settles)
 gnokey maketx call -pkgpath $REALM -func Reveal -args $DUEL_ID -args "$SECRET_C" \
-  -gas-fee 1000000ugnot -gas-wanted 5000000 \
+  -gas-fee 10000ugnot -gas-wanted 5000000 \
   -broadcast -chainid $CHAINID -remote $REMOTE yourkey-c
 gnokey maketx call -pkgpath $REALM -func Reveal -args $DUEL_ID -args "$SECRET_O" \
-  -gas-fee 1000000ugnot -gas-wanted 5000000 \
+  -gas-fee 10000ugnot -gas-wanted 5000000 \
   -broadcast -chainid $CHAINID -remote $REMOTE yourkey-o
 
 # --- House table: one full round, keeper to settlement ---
@@ -368,7 +374,7 @@ SECRET_H="house example secret - change me, keeper"
 gnokey query vm/qeval -data "$REALM.CommitOf(\"$SECRET_H\")" -remote $REMOTE
 COMMIT_H="paste-the-hex-string-CommitOf-returned-for-SECRET_H"
 gnokey maketx call -pkgpath $REALM -func HouseCommit -args $COMMIT_H \
-  -gas-fee 1000000ugnot -gas-wanted 5000000 \
+  -gas-fee 10000ugnot -gas-wanted 5000000 \
   -broadcast -chainid $CHAINID -remote $REMOTE yourkey-h
 # ROUND_ID is the id HouseCommit returned / shown on the realm page.
 gnokey query vm/qrender -data "$REALM:" -remote $REMOTE
@@ -382,21 +388,21 @@ gnokey query vm/qeval -data "$REALM.CommitOf(\"$SECRET_P\")" -remote $REMOTE
 COMMIT_P="paste-the-hex-string-CommitOf-returned-for-SECRET_P"
 gnokey maketx call -pkgpath $REALM -func HouseBet -args $ROUND_ID -args 2 \
   -args 1000000 -args $COMMIT_P -send 1000000ugnot \
-  -gas-fee 1000000ugnot -gas-wanted 5000000 \
+  -gas-fee 10000ugnot -gas-wanted 5000000 \
   -broadcast -chainid $CHAINID -remote $REMOTE yourkey-p
 BET_ID=1
 
 # 3) After betting closes (50 blocks), both sides reveal inside the
 #    100-block reveal window. Player first (either order works):
 gnokey maketx call -pkgpath $REALM -func PlayerReveal -args $BET_ID -args "$SECRET_P" \
-  -gas-fee 1000000ugnot -gas-wanted 5000000 \
+  -gas-fee 10000ugnot -gas-wanted 5000000 \
   -broadcast -chainid $CHAINID -remote $REMOTE yourkey-p
 # 4) Owner reveals the house secret (rejected while betting is
 #    still open, so no bettor can bet knowing it). This settles
 #    every revealed bet immediately; if the player reveals after
 #    this instead, their bet settles on their reveal.
 gnokey maketx call -pkgpath $REALM -func HouseReveal -args $ROUND_ID -args "$SECRET_H" \
-  -gas-fee 1000000ugnot -gas-wanted 5000000 \
+  -gas-fee 10000ugnot -gas-wanted 5000000 \
   -broadcast -chainid $CHAINID -remote $REMOTE yourkey-h
 
 # 5) Settlement tail — only if needed. If every bet already
@@ -412,7 +418,7 @@ gnokey maketx call -pkgpath $REALM -func HouseReveal -args $ROUND_ID -args "$SEC
 #    pays revealed bets their full win and refunds unrevealed
 #    stakes instead. Neither path needs the owner.
 gnokey maketx call -pkgpath $REALM -func SettleHouseRound -args $ROUND_ID \
-  -gas-fee 1000000ugnot -gas-wanted 5000000 \
+  -gas-fee 10000ugnot -gas-wanted 5000000 \
   -broadcast -chainid $CHAINID -remote $REMOTE yourkey-p
 
 # --- Verify a result yourself (v3) ---

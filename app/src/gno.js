@@ -632,10 +632,12 @@ async function assertAdenaChain() {
   }
 }
 
-export async function callRealm({ from, func, args = [], send = '', gasWanted = 5000000, gasFee = 100000 }) {
-  // gasFee 100,000 ugnot (0.1 GNOT): proven sufficient for accept/reveal
-  // on both mainnet and testnet by the duel guard; the old 500,000
-  // default overpaid 5x on every transaction.
+export async function callRealm({ from, func, args = [], send = '', gasWanted = 5000000, gasFee = 10000 }) {
+  // gasFee 10,000 ugnot (0.01 GNOT): chain minimum gas price is
+  // 1 ugnot per 1,000 gas (auth/gasprice, mainnet + Onyx), so
+  // gasWanted 5,000,000 needs at least 5,000 ugnot; 10,000 is 2x
+  // that floor. The old 100,000 default overpaid 20x per tx.
+  // Storage deposit (~100 ugnot/byte of new state) is extra.
   await assertAdenaChain();
   const adena = window.adena;
   const res = await adena.DoContract({
