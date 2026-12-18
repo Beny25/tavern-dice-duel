@@ -632,13 +632,30 @@ async function assertAdenaChain() {
   }
 }
 
-export async function callRealm({ from, func, args = [], send = '', gasWanted = 5000000, gasFee = 10000 }) {
-  // gasFee 10,000 ugnot (0.01 GNOT): chain minimum gas price is
-  // 1 ugnot per 1,000 gas (auth/gasprice, mainnet + Onyx), so
-  // gasWanted 5,000,000 needs at least 5,000 ugnot; 10,000 is 2x
-  // that floor. The old 100,000 default overpaid 20x per tx.
-  // Storage deposit (~100 ugnot/byte of new state) is extra.
+// The tavern takes no cut of gas fees, so we don't set the fee
+// ourselves: ask the chain for its current minimum gas price
+// (auth/gasprice) and pay exactly gasWanted * price / gas.
+// Storage deposit (~100 ugnot/byte of new state) is extra.
+export async function chainGasFee(gasWanted) {
+  const result = await rpc('abci_query', { path: 'auth/gasprice', data: '' });
+  const rb = result.response.ResponseBase;
+  if (rb.Error || !rb.Data) throw new Error('gasprice query failed');
+  const gp = JSON.parse(b64decode(rb.Data));
+  const gas = parseInt(gp.gas, 10);
+  const amount = parseInt(String(gp.price).match(/(\d+)ugnot/)?.[1] || '0', 10);
+  if (!gas || !amount) throw new Error('gasprice query failed');
+  return Math.ceil((gasWanted * amount) / gas);
+}
+
+export async function callRealm({ from, func, args = [], send = '', gasWanted = 5000000, gasFee = null }) {
   await assertAdenaChain();
+  if (gasFee == null) {
+    try {
+      gasFee = await chainGasFee(gasWanted);
+    } catch {
+      gasFee = 10000; // fallback only if the chain query fails
+    }
+  }
   const adena = window.adena;
   const res = await adena.DoContract({
     messages: [
