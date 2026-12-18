@@ -114,10 +114,11 @@ builder and the tavern guard wallet, said plainly.
 ### Known limitations, said plainly
 
 - **Gas fees follow the chain, not us.** The tavern takes no cut
-  of gas fees, so the frontend asks the chain for its current
-  minimum gas price (`auth/gasprice`) before every transaction and
-  pays exactly that (at the current 1 ugnot per 1,000 gas and
-  gasWanted 5,000,000, that is 5,000 ugnot = 0.005 GNOT). Storage
+  of gas fees, so the frontend and the tavern guard both ask the
+  chain for its current minimum gas price (`auth/gasprice`) before
+  every transaction and pay exactly that (at the current 1 ugnot
+  per 1,000 gas and gasWanted 5,000,000, that is 5,000 ugnot =
+  0.005 GNOT). Storage
   deposit (~100 ugnot per byte of new realm state) is charged on
   top by the chain and is not part of the gas fee.
 - **PvP roll is not bound to the duel ID.** The dice stream mixes
